@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Icon from './components/Icon.jsx';
+import OverviewPage from './pages/OverviewPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
+import CalendarPage from './pages/CalendarPage.jsx';
+import ComposerPage from './pages/ComposerPage.jsx';
+import IdeasPage from './pages/IdeasPage.jsx';
+import AnalyticsPage from './pages/AnalyticsPage.jsx';
+import InboxPage from './pages/InboxPage.jsx';
+import SettingsPage from './pages/SettingsPage.jsx';
+import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
+import { readLocalItems, writeLocalItems } from './lib/storage.js';
+import { formatDate } from './lib/format.js';
+
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'compose', label: 'New post', icon: 'pencil' },
+  { id: 'editor', label: 'Photo editor', icon: 'image' },
+  { id: 'ideas', label: 'Ideas & planning', icon: 'spark' },
+  { id: 'analytics', label: 'Analytics', icon: 'chart' },
+  { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+const PAGE_TITLES = { ...Object.fromEntries(NAV_ITEMS.map((item) => [item.id, item.label])), overview: 'Dashboard' };
+
+function makeId(prefix) {
+  const random = globalThis.crypto?.randomUUID?.();
+  return `${prefix}-${random || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
+}
+
+export default function App() {
+  const [activePage, setActivePage] = useState('dashboard');
+  const [localDrafts, setLocalDrafts] = useState(() => readLocalItems('poppy.localDrafts'));
+  const [localIdeas, setLocalIdeas] = useState(() => readLocalItems('poppy.localIdeas'));
+  const [editingPost, setEditingPost] = useState(null);
+  const [starterText, setStarterText] = useState('');
+  const [starterImage, setStarterImage] = useState('');
+  const [notice, setNotice] = useState({ type: '', message: '' });
+  const [theme, setTheme] = useState(() => {
+    try {
+      const stored = window.localStorage.getItem('poppy.theme');
+      return stored === 'dark' || stored === 'light' ? stored : 'system';
+    } catch {
+      return 'system';
+    }
+  });
+
+  useEffect(() => {
+    document.title = `${PAGE_TITLES[activePage] || 'Workspace'} · Poppy`;
+    document.getElementById('page-title')?.focus();
+    window.scrollTo(0, 0);
+  }, [activePage]);
+
+  useEffect(() => {
+    if (theme === 'system') {
+      delete document.documentElement.dataset.theme;
+      try { window.localStorage.removeItem('poppy.theme'); } catch { /* Local preference is optional. */ }
+      return;
+    }
+    document.documentElement.dataset.theme = theme;
+    try { window.localStorage.setItem('poppy.theme', theme); } catch { /* Local preference is optional. */ }
+  }, [theme]);
+
+  function startCompose(seed = '', imageSeed = '') {
+    if (typeof seed === 'string') {
+      setEditingPost({ text: seed, imageUrl: imageSeed, status: 'draft', isLocalDraft: true });
+      setStarterText(seed);
+      setStarterImage(imageSeed);
+    } else if (seed && typeof seed === 'object') {
+      const editedPost = {
+        id: seed.id,
+        text: seed.text || '',
+        imageUrl: seed.imageUrl || '',
+        channelId: seed.channelId || '',
+        status: seed.status || 'draft',
+        isLocalDraft: seed.isLocalDraft ?? true,
+      };
+      setEditingPost(editedPost);
+      setStarterText(seed.text || '');
+      setStarterImage(seed.imageUrl || '');
+    } else {
+      setEditingPost(null);
+      setStarterText('');
+      setStarterImage('');
+    }
+    setActivePage('compose');
+  }
+
+  function saveLocalDraft(draft) {
+    const id = draft.id || makeId('local-draft');
+    const next = {
+      id,
+      title: draft.title || String(draft.text || '').slice(0, 72),
+      text: String(draft.text || '').trim(),
+      channelId: draft.channelId || '',
+      imageUrl: draft.imageUrl || '',
+      status: 'draft',
+      isLocalDraft: true,
+      createdAt: draft.createdAt || new Date().toISOString(),
+    };
+    const updated = draft.id
+      ? localDrafts.map((item) => item.id === draft.id ? next : item)
+      : [next, ...localDrafts];
+    const saved = writeLocalItems('poppy.localDrafts', updated);
+    if (!saved) {
+      setNotice({ type: 'error', message: 'This browser could not save local storage. Copy your draft text before closing the page.' });
+      return false;
+    }
+    setLocalDrafts(updated);
+    setEditingPost(null);
+    setNotice({ type: 'success', message: 'Draft saved locally.' });
+    setActivePage('calendar');
+    return true;
+  }
+
+  function submitLocalPost(input) {
+    // For local-only mode, treat as draft
+    return saveLocalDraft({
+      id: editingPost?.id,
+      title: input.text?.slice(0, 72),
+      text: input.text,
+      channelId: input.channelId,
+      imageUrl: input.imageUrl,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  async function createIdea(input) {
+    if (!input.text?.trim()) return false;
+    const next = [{ id: makeId('local-idea'), title: input.title || 'Untitled idea', text: input.text, createdAt: new Date().toISOString() }, ...localIdeas];
+    if (!writeLocalItems('poppy.localIdeas', next)) {
+      setNotice({ type: 'error', message: 'This browser could not save the idea locally.' });
+      return false;
+    }
+    setLocalIdeas(next);
+    setNotice({ type: 'success', message: 'Idea saved locally.' });
+    return true;
+  }
+
+  function editPost(post) {
+    startCompose(post);
+  }
+
+  async function deletePost(post) {
+    if (!post?.id) return;
+    const local = post.isLocalDraft || localDrafts.some((item) => item.id === post.id);
+    const itemText = String(post.text || 'this item').replace(/\s+/g, ' ').slice(0, 110);
+    const confirmation = local
+      ? `Delete this local draft from this device?\n\n"${itemText}"`
+      : `Delete this local item?\n\n"${itemText}"`;
+    if (!window.confirm(confirmation)) return;
+    if (local) {
+      const updated = localDrafts.filter((item) => item.id !== post.id);
+      writeLocalItems('poppy.localDrafts', updated);
+      setLocalDrafts(updated);
+      setNotice({ type: 'success', message: 'Item deleted locally.' });
+    }
+    window.requestAnimationFrame(() => document.getElementById('page-title')?.focus());
+  }
+
+  function setPage(page) {
+    if (page !== 'compose') {
+      setEditingPost(null);
+      setStarterText('');
+      setStarterImage('');
+    }
+    setActivePage(page);
+  }
+
+  function renderPage() {
+    switch (activePage) {
+      case 'calendar':
+        return <CalendarPage posts={localDrafts} localDrafts={localDrafts} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isLocalMode={true} />;
+      case 'compose':
+        return <ComposerPage key={editingPost?.id || `new-${starterText.slice(0, 12)}`} channels={[]} isConnected={false} editingPost={editingPost} initialText={starterText} initialImage={starterImage} onOpenEditor={() => setPage('editor')} onSubmitPost={submitLocalPost} onSaveDraft={saveLocalDraft} onCancel={() => setPage('calendar')} />;
+      case 'editor':
+        return <PhotoEditorPage onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
+      case 'ideas':
+        return <IdeasPage ideas={[]} localIdeas={localIdeas} isConnected={false} onCreateIdea={createIdea} onCompose={(seed) => startCompose(seed)} />;
+      case 'analytics':
+        return <AnalyticsPage posts={localDrafts} channelCount={0} aggregateMetrics={[]} metricsWarning="" onSync={() => {}} isSyncing={false} />;
+      case 'inbox':
+        return <InboxPage channels={[]} isConnected={false} />;
+      case 'settings':
+        return <SettingsPage onNavigate={() => {}} />;
+      case 'dashboard':
+      case 'overview':
+      default:
+        return (
+          <DashboardPage
+            channels={[]}
+            posts={localDrafts}
+            ideas={[]}
+            localDrafts={localDrafts}
+            localIdeas={localIdeas}
+            aggregateMetrics={[]}
+            isConnected={false}
+            connectionState="local-only"
+            workspaceName="Poppy Local Studio"
+            lastSynced={null}
+            onCompose={(seed) => startCompose(seed)}
+            onSettings={() => setPage('settings')}
+            onNavigate={(page) => setPage(page)}
+            onCreateIdea={createIdea}
+            onSaveDraft={saveLocalDraft}
+            onEditPost={editPost}
+            isSyncing={false}
+            metricsWarning=""
+            localDraftCount={localDrafts.length}
+          />
+        );
+    }
+  }
+
+  const today = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <aside className="sidebar" aria-label="Poppy workspace">
+        <div className="sidebar__brand"><span className="brand-mark"><Icon name="leaf" size={22} /></span><span><strong>Poppy</strong><small>Social Studio</small></span></div>
+        <div className="sidebar__label">WORKSPACE</div>
+        <nav className="sidebar__nav" aria-label="Primary navigation">
+          {NAV_ITEMS.filter((item) => item.id !== 'compose').map((item) => (
+            <button id={`nav-${item.id}`} key={item.id} type="button" className={`nav-item${activePage === item.id ? ' nav-item--active' : ''}`} aria-current={activePage === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>
+              <Icon name={item.icon} size={19} /><span>{item.label}</span>{item.id === 'inbox' && <span className="nav-beta nav-beta--active">Active</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar__bottom">
+          <div className={`connection-mini connection-mini--local`}>
+            <span className="status-dot" aria-hidden="true" />
+            <div><strong>Local mode</strong><small>Work saved on this device only</small></div>
+          </div>
+          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>Poppy workspace</strong><small>Local on this computer</small></span></div>
+        </div>
+      </aside>
+
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="topbar__context"><span className="topbar__breadcrumb">Poppy <span aria-hidden="true">/</span> Social Studio</span><span className="topbar__date">{today} · Africa/Nairobi</span></div>
+          <div className="topbar__actions">
+            <button className="icon-button" type="button" aria-label="Toggle theme" title="Toggle theme" aria-pressed={theme === 'dark'} onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
+            <button className="button button--primary topbar__compose" type="button" onClick={() => startCompose()}><Icon name="plus" size={17} />New post</button>
+          </div>
+        </header>
+
+        <main id="main-content" className="main-content" tabIndex="-1">
+          <div className="page-container">{renderPage()}</div>
+        </main>
+      </div>
+
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{notice.type !== 'error' ? notice.message : ''}</div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{notice.type === 'error' ? notice.message : ''}</div>
+      {notice.message && <div className={`toast toast--${notice.type}`} aria-hidden="true"><span className="toast__icon"><Icon name={notice.type === 'error' ? 'close' : 'check'} size={17} /></span><span>{notice.message}</span></div>}
+    </div>
+  );
+}

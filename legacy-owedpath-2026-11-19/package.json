@@ -1,0 +1,25 @@
+{
+  "name": "owedpath",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A local-first, privacy-minded wage-claim continuity workspace",
+  "scripts": {
+    "web:dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "prestart": "npm run build",
+    "start": "node --env-file=.env scripts/start-local-worker.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:bundle": "node scripts/check-worker-bundle.mjs",
+    "deploy:temporary": "node scripts/deploy-temporary.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "4.7.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "6.4.5"
+  },
+  "devDependencies": {
+    "wrangler": "4.102.0"
+  }
+}

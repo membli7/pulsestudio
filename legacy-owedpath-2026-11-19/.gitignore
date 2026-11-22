@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-server/
+coverage/
+.wrangler/
+.work/
+outputs/
+.env
+.env.*
+!.env.example
+*.owedpath
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
