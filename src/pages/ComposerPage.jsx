@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { nowPlusOneDayNairobiInput, localDateTimeToNairobiIso, platformLabel } from '../lib/format.js';
-import { aiApi } from '../lib/api.js';
+import { aiApi, postsApi } from '../lib/api.js';
+import { SUPPORTED_PLATFORMS, getPlatformMeta } from '../posting/platforms.js';
 
 function toNairobiInput(iso) {
   if (!iso) return nowPlusOneDayNairobiInput();
@@ -14,13 +15,27 @@ function toNairobiInput(iso) {
   return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
 }
 
-export default function ComposerPage({ channels = [], isConnected, editingPost, initialText = '', initialImage = '', onSubmitPost, onSaveDraft, onCancel, onOpenEditor }) {
+export default function ComposerPage({
+  channels = [],
+  isConnected,
+  editingPost,
+  initialText = '',
+  initialImage = '',
+  onSubmitPost,
+  onSaveDraft,
+  onPublishNow,
+  onCancel,
+  onOpenEditor,
+  onOpenConnectInstagram,
+}) {
   const [text, setText] = useState(editingPost?.text || initialText);
-  const [channelId, setChannelId] = useState(editingPost?.channelId || '');
-  const [mode, setMode] = useState('local');
+  const [platform, setPlatform] = useState(editingPost?.platform || editingPost?.channelId || 'x');
+  const [mode, setMode] = useState(editingPost?.dueAt ? 'scheduled' : 'now');
   const [dueAt, setDueAt] = useState(toNairobiInput(editingPost?.dueAt));
   const [imageUrl, setImageUrl] = useState(editingPost?.imageUrl || initialImage || '');
+  const [dryRun, setDryRun] = useState(false);
   const [error, setError] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [aiTopic, setAiTopic] = useState('');
   const [aiTone, setAiTone] = useState('friendly');
@@ -29,29 +44,100 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
   const [aiError, setAiError] = useState('');
   const [aiCooldown, setAiCooldown] = useState(0);
 
+  const instagramChannels = channels.filter((c) => c.service === 'instagram' || c.platform === 'instagram');
+  const [selectedHandle, setSelectedHandle] = useState(editingPost?.handle || instagramChannels[0]?.handle || '');
+
+  useEffect(() => {
+    if (!selectedHandle && instagramChannels.length > 0) {
+      setSelectedHandle(instagramChannels[0].handle);
+    }
+  }, [instagramChannels, selectedHandle]);
+
+  const currentPlatformMeta = getPlatformMeta(platform);
+  const charLimit = currentPlatformMeta.charLimit || 5000;
+  const isOverLimit = text.length > charLimit;
+
   useEffect(() => {
     if (!aiCooldown) return undefined;
     const timer = setInterval(() => setAiCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
     return () => clearInterval(timer);
   }, [aiCooldown]);
 
+  async function handlePublishNow() {
+    setError('');
+    setStatusMessage('');
+    if (!text.trim() && !imageUrl.trim()) {
+      setError('Write some text or add an image before publishing.');
+      return;
+    }
+    if (isOverLimit) {
+      setError(`Text exceeds ${currentPlatformMeta.name}'s character limit of ${charLimit.toLocaleString()} characters.`);
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(`Launching Playwright to publish to ${currentPlatformMeta.name}${dryRun ? ' (dry-run)' : ''}…`);
+
+    const payload = {
+      id: editingPost?.id,
+      title: text.trim().slice(0, 72),
+      text: text.trim(),
+      imageUrl: imageUrl.trim(),
+      platform,
+      dryRun,
+    };
+
+    try {
+      if (onPublishNow) {
+        const res = await onPublishNow(payload);
+        if (res && res.error) {
+          throw new Error(res.error);
+        }
+      } else {
+        await postsApi.publishNow(payload);
+      }
+      setStatusMessage(`Successfully published to ${currentPlatformMeta.name} via Playwright!`);
+      setBusy(false);
+      if (onCancel) setTimeout(onCancel, 1200);
+    } catch (err) {
+      setError(err.message || 'Playwright posting failed. Check your browser session or run a dry-run.');
+      setBusy(false);
+      setStatusMessage('');
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
+    if (mode === 'now') {
+      return handlePublishNow();
+    }
+
     setError('');
+    setStatusMessage('');
     if (!text.trim() && !imageUrl.trim()) {
       setError('Write some text or add an image before saving.');
       return;
     }
     setBusy(true);
-    const succeeded = await onSaveDraft({
+
+    const postData = {
       id: editingPost?.id,
       title: text.trim().slice(0, 72),
       text: text.trim(),
-      channelId,
+      platform,
+      channelId: platform,
       imageUrl,
-      dueAt,
-      createdAt: new Date().toISOString(),
-    });
+      status: mode === 'scheduled' ? 'scheduled' : 'draft',
+      dueAt: mode === 'scheduled' ? localDateTimeToNairobiIso(dueAt) : null,
+      createdAt: editingPost?.createdAt || new Date().toISOString(),
+    };
+
+    const succeeded = onSubmitPost
+      ? await onSubmitPost(postData)
+      : onSaveDraft
+      ? await onSaveDraft(postData)
+      : false;
+
     setBusy(false);
     if (succeeded) {
       if (onCancel) onCancel();
@@ -61,24 +147,37 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
 
   async function saveDraft() {
     setError('');
+    setStatusMessage('');
     if (!text.trim() && !imageUrl.trim()) {
       setError('Write some text or add an image before saving a draft.');
       return;
     }
     setBusy(true);
-    const succeeded = await onSaveDraft({
+    const postData = {
       id: editingPost?.id,
       title: text.trim().slice(0, 72),
       text: text.trim(),
-      channelId,
+      platform,
+      channelId: platform,
       imageUrl,
-      dueAt: mode === 'scheduled' ? localDateTimeToNairobiIso(dueAt) : null,
+      status: 'draft',
+      dueAt: null,
       createdAt: editingPost?.createdAt || new Date().toISOString(),
-    });
+    };
+    const succeeded = onSaveDraft ? await onSaveDraft(postData) : false;
     setBusy(false);
     if (succeeded) {
-      setError('');
       if (onCancel) onCancel();
+    }
+  }
+
+  async function triggerInteractiveLogin() {
+    try {
+      setStatusMessage(`Opening headed browser for ${currentPlatformMeta.name} login…`);
+      await postsApi.interactiveLogin(platform);
+      setStatusMessage(`Browser opened. Please complete login in the opened browser window.`);
+    } catch (err) {
+      setError(`Could not open browser login: ${err.message}`);
     }
   }
 
@@ -102,7 +201,7 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
         topic,
         text: text.trim(),
         tone: aiTone,
-        channel: selectedChannel ? `${selectedChannel.name} · ${platformLabel(selectedChannel.service)}` : '',
+        channel: `${currentPlatformMeta.name} (${platform})`,
       });
       const suggestion = typeof result.text === 'string' ? result.text.trim() : '';
       if (!suggestion) throw new Error('Pollinations returned an empty response. Try again.');
@@ -128,36 +227,72 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
     setAiSuggestion('');
   }
 
-  const selectedChannel = channels.find((ch) => ch.id === channelId);
-
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">Make it thoughtful</p><h1 id="page-title" tabIndex="-1">{editingPost ? 'Edit your post' : 'Create a post'}</h1><p className="page-subtitle">Write once, decide when to publish later.</p></div>
-        <button className="button button--quiet" type="button" onClick={onCancel}><Icon name="close" size={17} />Cancel</button>
+        <div>
+          <p className="eyebrow">Universal Social Publisher</p>
+          <h1 id="page-title" tabIndex="-1">{editingPost ? 'Edit your post' : 'Create & Publish with Playwright'}</h1>
+          <p className="page-subtitle">Publish immediately or schedule across all major social media platforms.</p>
+        </div>
+        <button className="button button--quiet" type="button" onClick={onCancel}>
+          <Icon name="close" size={17} />Cancel
+        </button>
       </section>
 
-      {!isConnected && (
-        <div className="notice notice--warning" role="status">
-          <Icon name="leaf" size={18} />
-          <div><strong>Local mode</strong><p>Save drafts locally, then use Photo Editor to attach images.</p></div>
+      {statusMessage && (
+        <div className="notice notice--info" role="status" style={{ borderLeft: '4px solid #3b82f6' }}>
+          <Icon name="spark" size={18} />
+          <div><strong>Playwright Status</strong><p>{statusMessage}</p></div>
         </div>
       )}
 
-      {error && <div className="form-error" role="alert"><strong>Could not continue</strong><p>{error}</p></div>}
+      {error && (
+        <div className="form-error" role="alert">
+          <strong>Could not complete action</strong>
+          <p>{error}</p>
+        </div>
+      )}
 
       <div className="composer-layout">
         <form className="panel composer-form" onSubmit={submit} noValidate>
+          {/* Platform selector */}
+          <fieldset className="field-group composer-options">
+            <legend>Target Social Media Platform</legend>
+            <div className="field-row">
+              <div className="field-control">
+                <label htmlFor="post-platform">Platform</label>
+                <select id="post-platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                  {Object.values(SUPPORTED_PLATFORMS).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name} ({p.charLimit} chars max)</option>
+                  ))}
+                  <option value="all">★ All Platforms (Multi-post)</option>
+                </select>
+              </div>
+              <div className="field-control" style={{ display: 'flex', alignItems: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  onClick={triggerInteractiveLogin}
+                  title="Opens Playwright browser to log into this platform and save your session cookies"
+                >
+                  <Icon name="link" size={15} /> Authenticate Session
+                </button>
+              </div>
+            </div>
+          </fieldset>
+
+          {/* AI Assist block */}
           <div className="ai-assist">
             <div className="ai-assist__header">
               <span className="ai-assist__mark"><Icon name="spark" size={16} /></span>
               <div className="ai-assist__title"><strong>AI writing assist</strong></div>
-              <span className="badge badge--neutral">Free tier</span>
+              <span className="badge badge--neutral">Tailored for {currentPlatformMeta.name}</span>
             </div>
             <div className="field-row">
               <div className="field-control">
                 <label htmlFor="ai-topic">What is this post about?</label>
-                <input id="ai-topic" type="text" maxLength={300} value={aiTopic} onChange={(event) => setAiTopic(event.target.value)} placeholder="e.g. Launching weekly planning templates" disabled={Boolean(aiBusy)} />
+                <input id="ai-topic" type="text" maxLength={300} value={aiTopic} onChange={(event) => setAiTopic(event.target.value)} placeholder="e.g. Launching product update" disabled={Boolean(aiBusy)} />
               </div>
               <div className="field-control">
                 <label htmlFor="ai-tone">Tone</label>
@@ -188,61 +323,87 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
                 </div>
               </div>
             )}
-            <p className="ai-footnote"><Icon name="clock" size={14} /><strong>Disclaimer</strong>AI can make mistakes. Review AI copy before publishing. </p>
           </div>
 
+          {/* Post Text */}
           <div className="field-group">
             <label htmlFor="post-text">Post text <span className="required-word">(required)</span></label>
-            <textarea id="post-text" name="text" rows="6" maxLength={5000} required aria-required="true" value={text} onChange={(event) => setText(event.target.value)} placeholder="What would be useful for your audience to read today?" />
-            <div className="field-meta">{text.length} / 5,000 characters</div>
+            <textarea id="post-text" name="text" rows="6" maxLength={10000} required aria-required="true" value={text} onChange={(event) => setText(event.target.value)} placeholder={`What would you like to post to ${currentPlatformMeta.name}?`} />
+            <div className="field-meta" style={{ color: isOverLimit ? '#ef4444' : undefined, fontWeight: isOverLimit ? 600 : undefined }}>
+              {text.length.toLocaleString()} / {charLimit.toLocaleString()} characters {isOverLimit && `(Exceeds ${currentPlatformMeta.name} limit)`}
+            </div>
           </div>
 
+          {/* Image attachment */}
           <div className="field-group">
             <div className="field-header-row">
-              <label htmlFor="image-url">Image attachment <span className="optional-word">(optional)</span></label>
+              <label htmlFor="image-url">Image attachment <span className="optional-word">{currentPlatformMeta.requiresMedia ? '(required for this platform)' : '(optional)'}</span></label>
               {onOpenEditor && (
                 <button type="button" className="text-button" onClick={onOpenEditor}>
                   <Icon name="image" size={15} /> Open Photo editor
                 </button>
               )}
             </div>
-            <p className="field-hint">Use an HTTPS image URL or photos prepped in Poppy Photo Studio.</p>
-            <div className="input-with-icon"><Icon name="link" size={18} /><input id="image-url" name="imageUrl" type="url" inputMode="url" autoComplete="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://your-image-url.jpg" /></div>
+            <p className="field-hint">Provide an image URL or image data generated in Poppy Studio.</p>
+            <div className="input-with-icon"><Icon name="link" size={18} /><input id="image-url" name="imageUrl" type="text" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://your-image-url.jpg or data:image/..." /></div>
           </div>
 
+          {/* Publish timing options */}
           <fieldset className="field-group composer-options">
-            <legend>Publish settings</legend>
+            <legend>Publish Settings & Automation</legend>
             <div className="field-row">
               <div className="field-control">
-                <label htmlFor="publish-mode">Timing</label>
+                <label htmlFor="publish-mode">Trigger Mode</label>
                 <select id="publish-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
-                  <option value="local">Save as local draft</option>
-                  <option value="scheduled">Schedule for later</option>
+                  <option value="now">⚡ Publish immediately (Playwright)</option>
+                  <option value="scheduled">⏰ Schedule for later (Playwright Auto-Runner)</option>
+                  <option value="local">📝 Save as local draft</option>
                 </select>
               </div>
+
               {mode === 'scheduled' && (
                 <div className="field-control field-control--time">
                   <label htmlFor="due-at">Schedule time</label>
                   <input id="due-at" name="dueAt" type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} />
-                  <span className="field-hint">Africa/Nairobi (UTC+3)</span>
+                  <span className="field-hint">Timezone: Africa/Nairobi (UTC+3)</span>
                 </div>
               )}
+            </div>
+
+            <div style={{ marginTop: '0.75rem' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
+                <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+                <span><strong>Simulate run (Dry-Run):</strong> Playwright will navigate and preview without clicking the final submit button.</span>
+              </label>
             </div>
           </fieldset>
 
           <div className="composer-footer">
-            <button className="button button--quiet" type="button" onClick={saveDraft} disabled={busy}><Icon name="pencil" size={17} />Save local draft</button>
-            <button className="button button--primary" type="submit" disabled={busy}><Icon name={busy ? 'clock' : 'arrow'} size={17} />{busy ? 'Saving…' : editingPost ? 'Update draft' : mode === 'scheduled' ? 'Schedule' : 'Save draft'}</button>
+            <button className="button button--quiet" type="button" onClick={saveDraft} disabled={busy}>
+              <Icon name="pencil" size={17} />Save draft
+            </button>
+            <button className="button button--primary" type="submit" disabled={busy || isOverLimit}>
+              <Icon name={busy ? 'clock' : mode === 'now' ? 'share' : 'arrow'} size={17} />
+              {busy ? 'Working…' : mode === 'now' ? `Publish to ${currentPlatformMeta.name} Now` : mode === 'scheduled' ? 'Schedule Post' : 'Save draft'}
+            </button>
           </div>
-          <p className="privacy-note"><Icon name="check" size={15} />Works saved locally until you're ready to publish.</p>
+          <p className="privacy-note">
+            <Icon name="check" size={15} />
+            Automated via Playwright. Sessions and profiles stored locally on this machine.
+          </p>
         </form>
 
         <aside className="composer-preview" aria-label="Post preview">
           <div className="preview-card">
             <div className="preview-card__header">
-              <div className="preview-avatar"><Icon name="leaf" size={18} /></div>
-              <div><strong>Poppy</strong><span>preview</span></div>
-              <Icon name="dots" size={19} />
+              <div className="preview-avatar" style={{ backgroundColor: currentPlatformMeta.color || '#4f46e5', color: '#fff' }}>
+                <Icon name={currentPlatformMeta.icon || 'leaf'} size={18} />
+              </div>
+              <div>
+                <strong>{currentPlatformMeta.name}</strong>
+                <span>{mode === 'now' ? 'Instant Playwright Post' : mode === 'scheduled' ? 'Scheduled Post' : 'Local Draft'}</span>
+              </div>
+              <span className="badge badge--neutral">{platform.toUpperCase()}</span>
             </div>
             {imageUrl && (
               <div className="preview-media">
@@ -250,7 +411,10 @@ export default function ComposerPage({ channels = [], isConnected, editingPost, 
               </div>
             )}
             <p className="preview-card__text">{text || 'Your post preview will appear here as you write.'}</p>
-            <div className="preview-card__footer"><span>Preview only</span></div>
+            <div className="preview-card__footer">
+              <span>{dryRun ? 'Dry-Run Preview' : 'Playwright Target'}</span>
+              <span>{charLimit - text.length} left</span>
+            </div>
           </div>
         </aside>
       </div>

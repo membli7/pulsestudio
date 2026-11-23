@@ -1,6 +1,6 @@
 # Poppy Social Studio
 
-Poppy is a local-first creative workspace for photo editing, AI image generation, and post planning. Everything stays on your device unless you explicitly publish it.
+Poppy is a local-first creative workspace for photo editing, AI image generation, post planning, and universal social media publishing powered by Playwright. Everything stays on your device and publishes directly to social networks using local browser automation.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ cd C:\Users\ADMIN\Desktop\poppy
 npm.cmd start
 ```
 
-Poppy runs at <http://127.0.0.1:8787> (or another available port if 8787 is in use). No API keys or configuration are required to use the core features.
+Poppy runs at <http://127.0.0.1:8787> (or another available port if 8787 is in use). When started, Poppy also boots the background Playwright Scheduler to automatically monitor and dispatch scheduled posts when due.
 
 For UI hot reload, run `npm.cmd run web:dev` and open <http://127.0.0.1:5173>.
 
@@ -22,7 +22,35 @@ npm.cmd test
 npm.cmd run build
 ```
 
-The local server binds only to `127.0.0.1`; it does not deploy or expose Poppy on the network. Do not share this local app publicly; it is designed for single-user local use only.
+The local server binds only to `127.0.0.1`; it does not deploy or expose Poppy on the network.
+
+## Universal Social Publishing with Playwright
+
+Poppy uses **Playwright** (`@playwright/test` / `playwright-core`) to automate publishing directly to all major social platforms without requiring expensive third-party buffer subscriptions or API developer keys:
+
+- **Supported Platforms**:
+  - **X (Twitter)** (`https://x.com/compose/post`)
+  - **LinkedIn** (`https://www.linkedin.com/feed/`)
+  - **Facebook** (`https://www.facebook.com/`)
+  - **Instagram** (`https://www.instagram.com/`)
+  - **Threads** (`https://www.threads.net/`)
+  - **YouTube Community** (`https://studio.youtube.com/`)
+  - **Fediverse / Mastodon** (`https://mastodon.social/publish` or custom instance)
+  - **Pinterest & TikTok** (image/video pin & upload studio)
+  - **Multi-Post**: Broadcast simultaneously across all channels (`platform="all"`)
+
+### Trigger Modes
+1. **Publish Immediately (⚡)**:
+   - Click **Publish to [Platform] Now** in the Composer or call `POST /api/:tenant/posts/publish-now`.
+   - Playwright launches the persistent context, loads the platform compose interface, fills text and attaches media, and finalizes the post.
+2. **Scheduled Posts (⏰)**:
+   - Select **Schedule for later** in the Composer or call `POST /api/:tenant/posts` with `status: 'scheduled'` and `due_at`.
+   - The built-in **PostScheduler** runs every 30 seconds (or run on demand via `node scripts/run-scheduler.mjs`) to publish due posts automatically.
+
+### Session & Login Management
+- **Persistent Profiles**: Stored locally in `.work/sessions/<tenant>/<platform>/`.
+- **One-Time Login**: Click **Authenticate Session** in the Composer (or call `POST /api/:tenant/posts/interactive-login`) to launch a visible browser window where you can log into your account. All cookies and localStorage remain saved in that platform's profile for future automated posts.
+- **Simulation / Dry-Run**: Check **Simulate run (Dry-Run)** in the Composer or set `PLAYWRIGHT_SIMULATION=true` to preview the automated execution safely without submitting live posts.
 
 ## What Poppy provides
 

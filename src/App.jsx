@@ -143,16 +143,71 @@ useEffect(() => {
     return true;
   }
 
-  function submitLocalPost(input) {
-    // For local-only mode, treat as draft
-    return saveLocalDraft({
-      id: editingPost?.id,
-      title: input.text?.slice(0, 72),
-      text: input.text,
-      channelId: input.channelId,
-      imageUrl: input.imageUrl,
-      createdAt: new Date().toISOString(),
+  async function submitPost(input) {
+    const id = input.id || makeId('post');
+    const isScheduled = input.status === 'scheduled' && input.dueAt;
+    const postRecord = {
+      id,
+      title: input.title || input.text?.slice(0, 72) || 'Untitled',
+      text: input.text || '',
+      imageUrl: input.imageUrl || '',
+      platform: input.platform || input.channelId || 'x',
+      channelId: input.platform || input.channelId || 'x',
+      status: isScheduled ? 'scheduled' : 'draft',
+      dueAt: input.dueAt || null,
+      createdAt: input.createdAt || new Date().toISOString(),
+      isLocalDraft: true,
+    };
+
+    // Save to server SQLite so scheduler can monitor it
+    try {
+      await postsApi.create(postRecord);
+    } catch (e) {
+      console.warn('Failed to save to server SQLite, falling back to localStorage only:', e);
+    }
+
+    const updated = input.id
+      ? localDrafts.map((item) => (item.id === input.id ? postRecord : item))
+      : [postRecord, ...localDrafts];
+
+    setLocalDrafts(updated);
+    setEditingPost(null);
+    setNotice({
+      type: 'success',
+      message: isScheduled
+        ? `Post scheduled for ${formatDate(input.dueAt)}! Playwright runner will publish automatically.`
+        : 'Post saved to drafts.',
     });
+    setActivePage('calendar');
+    return true;
+  }
+
+  async function publishNowWithPlaywright(input) {
+    try {
+      const res = await postsApi.publishNow(input);
+      if (res.ok) {
+        setNotice({
+          type: 'success',
+          message: `Successfully published to ${(input.platform || 'x').toUpperCase()} with Playwright!`,
+        });
+        const { posts } = await postsApi.list().catch(() => ({ posts: [] }));
+        if (posts && posts.length) setLocalDrafts(posts);
+        setActivePage('dashboard');
+        return { success: true };
+      } else {
+        throw new Error(res.error || 'Publishing failed');
+      }
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: `Playwright publish failed: ${err.message}`,
+      });
+      throw err;
+    }
+  }
+
+  function submitLocalPost(input) {
+    return submitPost(input);
   }
 
   async function createIdea(input) {
@@ -202,7 +257,21 @@ useEffect(() => {
       case 'calendar':
         return <CalendarPage posts={localDrafts} localDrafts={localDrafts} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isLocalMode={true} />;
       case 'compose':
-        return <ComposerPage key={editingPost?.id || `new-${starterText.slice(0, 12)}`} channels={[]} isConnected={false} editingPost={editingPost} initialText={starterText} initialImage={starterImage} onOpenEditor={() => setPage('editor')} onSubmitPost={submitLocalPost} onSaveDraft={saveLocalDraft} onCancel={() => setPage('calendar')} />;
+        return (
+          <ComposerPage
+            key={editingPost?.id || `new-${starterText.slice(0, 12)}`}
+            channels={[]}
+            isConnected={true}
+            editingPost={editingPost}
+            initialText={starterText}
+            initialImage={starterImage}
+            onOpenEditor={() => setPage('editor')}
+            onSubmitPost={submitPost}
+            onSaveDraft={saveLocalDraft}
+            onPublishNow={publishNowWithPlaywright}
+            onCancel={() => setPage('calendar')}
+          />
+        );
       case 'editor':
         return <PhotoEditorPage onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
       case 'ideas':

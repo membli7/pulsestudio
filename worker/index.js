@@ -1,4 +1,3 @@
-import { getDb } from '../src/db.js';
 const POLLINATIONS_IMAGE_URL = 'https://image.pollinations.ai/prompt';
 const POLLINATIONS_TEXT_URL = 'https://text.pollinations.ai/';
 const AI_IMAGE_MAX_AREA = 768 * 768;
@@ -279,6 +278,184 @@ async function handleApi(request, env, url) {
       unreadCount: 0,
       totalCount: (env?.defaultConversations || []).length,
     });
+  }
+
+  // Posts & Playwright Publishing API
+  const postsMatch = pathname.match(/^\/api(?:\/([^/]+))?\/posts(?:\/(.*))?$/);
+  if (postsMatch) {
+    const tenantId = (postsMatch[1] && postsMatch[1] !== 'posts') ? postsMatch[1] : 'default';
+    const subpath = postsMatch[2] || '';
+    const { getDb } = await import('../src/db.js');
+    const { postingService } = await import('../src/posting/poster.js');
+    const { SUPPORTED_PLATFORMS } = await import('../src/posting/platforms.js');
+    const { SessionManager } = await import('../src/posting/sessionManager.js');
+    const db = getDb(tenantId);
+
+    // GET /api/[tenant]/posts/platforms
+    if (subpath === 'platforms' && request.method === 'GET') {
+      return jsonResponse({ ok: true, platforms: Object.values(SUPPORTED_PLATFORMS) });
+    }
+
+    // POST /api/[tenant]/posts/interactive-login
+    if (subpath === 'interactive-login' && request.method === 'POST') {
+      const body = await readJson(request).catch(() => ({}));
+      try {
+        await SessionManager.openInteractiveLogin(body.platform || 'x', tenantId);
+        return jsonResponse({ ok: true, message: `Opened browser for ${body.platform || 'x'} login.` });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    // POST /api/[tenant]/posts/publish-now
+    if (subpath === 'publish-now' && request.method === 'POST') {
+      const body = await readJson(request);
+      const id = body.id || `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const now = new Date().toISOString();
+      const platform = body.platform || 'x';
+
+      db.prepare(`
+        INSERT INTO posts (id, user_id, title, text, image_url, channel_id, platform, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, 'default-user', body.title || body.text?.slice(0, 72) || 'Untitled', body.text || '', body.imageUrl || '', platform, platform, 'publishing', now, now);
+
+      try {
+        const result = await postingService.publish({
+          post: { id, title: body.title, text: body.text, imageUrl: body.imageUrl, platform },
+          platform,
+          tenantId,
+          dryRun: Boolean(body.dryRun),
+          headless: body.headless !== false,
+        });
+        const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+        return jsonResponse({ ok: result.success, result, post });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    // POST /api/[tenant]/posts/:id/publish
+    const publishMatch = subpath.match(/^([^/]+)\/publish$/);
+    if (publishMatch && request.method === 'POST') {
+      const postId = publishMatch[1];
+      const body = await readJson(request).catch(() => ({}));
+      const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+      if (!post) return jsonResponse({ error: 'Post not found' }, 404);
+
+      const targetPlatform = body.platform || post.platform || post.channel_id || 'x';
+      try {
+        const result = await postingService.publish({
+          post: { id: post.id, title: post.title, text: post.text, imageUrl: post.image_url, platform: targetPlatform },
+          platform: targetPlatform,
+          tenantId,
+          dryRun: Boolean(body.dryRun),
+          headless: body.headless !== false,
+        });
+        const updated = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+        return jsonResponse({ ok: result.success, result, post: updated });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    // GET /api/[tenant]/posts
+    if (!subpath && request.method === 'GET') {
+      const rows = db.prepare('SELECT * FROM posts ORDER BY created_at DESC').all();
+      return jsonResponse({ ok: true, posts: rows });
+    }
+
+    // POST /api/[tenant]/posts
+    if (!subpath && request.method === 'POST') {
+      const body = await readJson(request);
+      const id = body.id || `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const now = new Date().toISOString();
+      const platform = body.platform || body.channelId || 'x';
+      const status = body.status || (body.dueAt ? 'scheduled' : 'draft');
+
+      db.prepare(`
+        INSERT INTO posts (id, user_id, title, text, image_url, channel_id, platform, status, due_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, 'default-user', body.title || body.text?.slice(0, 72) || 'Untitled', body.text || '', body.imageUrl || '', platform, platform, status, body.dueAt || null, now, now);
+
+      const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+      return jsonResponse({ ok: true, post }, 201);
+    }
+  }
+
+  // Channels & Instagram Handle Connection API
+  const channelsMatch = pathname.match(/^\/api(?:\/([^/]+))?\/channels(?:\/(.*))?$/);
+  if (channelsMatch) {
+    const tenantId = (channelsMatch[1] && channelsMatch[1] !== 'channels') ? channelsMatch[1] : 'default';
+    const subpath = channelsMatch[2] || '';
+    const { getDb } = await import('../src/db.js');
+    const { SessionManager } = await import('../src/posting/sessionManager.js');
+    const db = getDb(tenantId);
+
+    // GET /api/[tenant]/channels
+    if (!subpath && request.method === 'GET') {
+      try {
+        const rows = db.prepare('SELECT * FROM channels ORDER BY created_at DESC').all();
+        return jsonResponse({ ok: true, channels: rows });
+      } catch {
+        return jsonResponse({ ok: true, channels: [] });
+      }
+    }
+
+    // POST /api/[tenant]/channels/connect-instagram
+    if (subpath === 'connect-instagram' && request.method === 'POST') {
+      const body = await readJson(request);
+      const rawHandle = body.handle || '';
+      if (!rawHandle.trim()) {
+        return jsonResponse({ error: 'Instagram handle is required.' }, 400);
+      }
+
+      const cleanHandle = rawHandle.trim().replace(/^@/, '');
+      const formattedHandle = `@${cleanHandle}`;
+
+      try {
+        const sessionResult = await SessionManager.connectInstagram({
+          handle: cleanHandle,
+          tenantId,
+          simulation: Boolean(body.simulation),
+        });
+
+        const channelId = `instagram-${cleanHandle.toLowerCase()}`;
+        const now = new Date().toISOString();
+
+        const existing = db.prepare('SELECT * FROM channels WHERE id = ?').get(channelId);
+        if (existing) {
+          db.prepare("UPDATE channels SET status = 'connected', updated_at = ? WHERE id = ?").run(now, channelId);
+        } else {
+          db.prepare(`
+            INSERT INTO channels (id, user_id, service, platform, name, handle, status, created_at, updated_at)
+            VALUES (?, ?, 'instagram', 'instagram', ?, ?, 'connected', ?, ?)
+          `).run(channelId, 'default-user', formattedHandle, formattedHandle, now, now);
+        }
+
+        const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(channelId);
+        return jsonResponse({
+          ok: true,
+          message: `Connected Instagram handle ${formattedHandle}!`,
+          channel,
+          session: sessionResult,
+        });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    // POST /api/[tenant]/channels/verify-instagram
+    if (subpath === 'verify-instagram' && request.method === 'POST') {
+      const body = await readJson(request);
+      const result = await SessionManager.verifyInstagramSession({ handle: body.handle, tenantId });
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    // DELETE /api/[tenant]/channels/:id
+    if (subpath && request.method === 'DELETE') {
+      db.prepare('DELETE FROM channels WHERE id = ?').run(subpath);
+      return jsonResponse({ ok: true, message: 'Channel disconnected' });
+    }
   }
 
   return jsonResponse({ error: 'This Poppy API route is not available.' }, 404);

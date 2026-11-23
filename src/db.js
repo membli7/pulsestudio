@@ -1,27 +1,54 @@
-import Database from 'better-sqlite3';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 
-// Resolve the project root directory (two levels up from src)
+let DatabaseDriver;
+try {
+  const mod = await import('better-sqlite3');
+  DatabaseDriver = mod.default || mod;
+} catch {
+  const { DatabaseSync } = await import('node:sqlite');
+  DatabaseDriver = class NodeSqliteAdapter {
+    constructor(filePath) {
+      this.db = new DatabaseSync(filePath);
+    }
+    pragma(str) {
+      try {
+        this.db.exec(`PRAGMA ${str}`);
+      } catch {
+        // pragma fallback
+      }
+    }
+    exec(sql) {
+      return this.db.exec(sql);
+    }
+    prepare(sql) {
+      const stmt = this.db.prepare(sql);
+      return {
+        run: (...args) => stmt.run(...args),
+        get: (...args) => stmt.get(...args),
+        all: (...args) => stmt.all(...args),
+      };
+    }
+  };
+}
+
+// Resolve the project root directory
 const projectRoot = path.resolve(fileURLToPath(import.meta.url), '../../');
 const dataDir = path.resolve(projectRoot, 'data');
-// Ensure the data directory exists
 mkdirSync(dataDir, { recursive: true });
 
-/** @type {Map<string, import('better-sqlite3').Database>} */
 const connections = new Map();
 
 /**
  * Returns a cached SQLite connection for the given tenant.
  * Creates the database file on first use and ensures the schema exists.
  */
-export function getDb(tenantId) {
+export function getDb(tenantId = 'default') {
   if (connections.has(tenantId)) return connections.get(tenantId);
 
   const dbPath = path.join(dataDir, `${tenantId}.sqlite`);
-  const db = new Database(dbPath);
-  // Enable WAL for better concurrency on the local dev server
+  const db = new DatabaseDriver(dbPath);
   db.pragma('journal_mode = WAL');
 
   // Initialise schema if this is a fresh DB
@@ -40,25 +67,30 @@ export function getDb(tenantId) {
     );
     CREATE TABLE IF NOT EXISTS posts (
       id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id),
+      user_id TEXT NOT NULL,
       title TEXT,
       text TEXT,
       image_url TEXT,
       channel_id TEXT,
+      platform TEXT,
       status TEXT,
+      publish_status TEXT,
+      publish_error TEXT,
+      published_at TEXT,
       due_at TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      updated_at TEXT
     );
     CREATE TABLE IF NOT EXISTS ideas (
       id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id),
+      user_id TEXT NOT NULL,
       title TEXT,
       text TEXT,
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id),
+      user_id TEXT NOT NULL,
       recipient TEXT,
       handle TEXT,
       channel TEXT,
@@ -69,11 +101,23 @@ export function getDb(tenantId) {
     );
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES conversations(id),
+      conversation_id TEXT NOT NULL,
       sender TEXT NOT NULL,
       text TEXT NOT NULL,
       status TEXT,
       created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS channels (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      service TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      name TEXT NOT NULL,
+      handle TEXT NOT NULL,
+      avatar TEXT,
+      status TEXT NOT NULL DEFAULT 'connected',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
     );
   `);
 

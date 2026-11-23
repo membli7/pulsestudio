@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/index.js';
+import { postScheduler } from '../src/posting/scheduler.js';
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distRoot = path.resolve(projectRoot, 'dist');
@@ -161,6 +162,8 @@ server.once('listening', () => {
   if (address && typeof address === 'object') actualPort = address.port;
   console.log(`Poppy is running locally at http://${host}:${actualPort}`);
   console.log('Running in local-only mode (no external Buffer key required)');
+  // Start Playwright post scheduler for automated scheduled posts
+  postScheduler.start({ intervalMs: 30000 });
 });
 server.on('error', (error) => {
   if (error?.code === 'EADDRINUSE' && !fallbackAttempted) {
