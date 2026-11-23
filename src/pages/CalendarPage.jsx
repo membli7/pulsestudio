@@ -45,7 +45,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
       {!isConnected && (
         <div className="notice notice--warning" role="status">
           <Icon name="leaf" size={16} />
-          <div><strong>Local mode</strong><p>Your drafts are saved locally. Connect Buffer to load external posts.</p></div>
+          <div><strong>Local mode</strong><p>Your drafts are saved locally. Connect to load external posts.</p></div>
         </div>
       )}
 
