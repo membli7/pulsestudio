@@ -1,3 +1,4 @@
+// Updated imports
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './components/Icon.jsx';
 import OverviewPage from './pages/OverviewPage.jsx';
@@ -9,7 +10,8 @@ import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import InboxPage from './pages/InboxPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
-import { readLocalItems, writeLocalItems } from './lib/storage.js';
+// Import server‑side APIs
+import { postsApi, ideasApi } from './lib/api.js';
 import { formatDate } from './lib/format.js';
 
 const NAV_ITEMS = [
@@ -32,8 +34,34 @@ function makeId(prefix) {
 
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
-  const [localDrafts, setLocalDrafts] = useState(() => readLocalItems('poppy.localDrafts'));
-  const [localIdeas, setLocalIdeas] = useState(() => readLocalItems('poppy.localIdeas'));
+  const [localDrafts, setLocalDrafts] = useState([]);
+
+useEffect(() => {
+  // Load posts from server on mount
+  (async () => {
+    try {
+      const { posts } = await postsApi.list();
+      setLocalDrafts(posts || []);
+    } catch (e) {
+      console.error('Failed to load posts', e);
+      setNotice({ type: 'error', message: 'Could not load posts.' });
+    }
+  })();
+}, []);
+
+const [localIdeas, setLocalIdeas] = useState([]);
+
+useEffect(() => {
+  (async () => {
+    try {
+      const { ideas } = await ideasApi.list();
+      setLocalIdeas(ideas || []);
+    } catch (e) {
+      console.error('Failed to load ideas', e);
+      setNotice({ type: 'error', message: 'Could not load ideas.' });
+    }
+  })();
+}, []);
   const [editingPost, setEditingPost] = useState(null);
   const [starterText, setStarterText] = useState('');
   const [starterImage, setStarterImage] = useState('');

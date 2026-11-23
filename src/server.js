@@ -2,17 +2,24 @@ import express from 'express';
 import { tenantResolver } from './middleware/tenant.js';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import cookieParser from 'cookie-parser';
 import { sessionMiddleware } from './middleware/session.js';
 import { authRouter } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
 import { socialRouter } from './routes/social.js';
-import worker from '../../worker/index.js';
+import { isAuthenticated } from './middleware/auth.js';
+import { aiRouter } from './routes/ai.js';
+import { messagesRouter } from './routes/messages.js';
+import { postsRouter } from './routes/posts.js';
+import { ideasRouter } from './routes/ideas.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = express();
 
-app.set('trust proxy', true);
+// Trust only the immediate reverse proxy (e.g., nginx, cloudflare)
+app.set('trust proxy', 1);
+
 // Abort if required secrets are missing
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET environment variable is required');
@@ -38,42 +45,54 @@ app.use(
   helmet.hsts({ maxAge: 31536000, includeSubDomains: true })
 );
 
-// Rate limiting scoped per tenant and IP
-const apiLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 100,
-  keyGenerator: (req) => {
-    // req.params.tenant is populated by tenantResolver (merged params)
-    const tenant = req.params?.tenant || '';
-    return `${req.ip}-${tenant}`;
-  },
-});
-app.use('/api/:tenant', apiLimiter);
-
-// Existing middlewares (keep order: json, tenant, session, routers, static, fallback)
+// Middleware stack – JSON parser first, then tenant resolution, then session
 app.use(express.json({ limit: '32kb' }));
+app.use(cookieParser());
 app.use(tenantResolver);
 app.use(sessionMiddleware);
 
-// API routers (mergeParams to capture :tenant)
+// Rate limiting – now after tenantResolver so we have res.locals.tenantId
+app.use('/api/:tenant', (req, res, next) => {
+  const tenantKey = res.locals?.tenantId || req.params?.tenant || '';
+  const limiter = rateLimit({
+    windowMs: 60_000,
+    max: 100,
+    keyGenerator: () => `${req.ip}-${tenantKey}`,
+  });
+  return limiter(req, res, next);
+});
+
+// Public routes
 app.use('/api/:tenant/auth', authRouter);
 app.use('/api/:tenant/health', healthRouter);
-app.use('/api/:tenant/social', socialRouter);
 
-// Serve static assets (Vite build) and fallback to index.html
-app.use(express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist')));
+// Protected routes – require authentication
+app.use('/api/:tenant/social', isAuthenticated, socialRouter);
+app.use('/api/:tenant/ai', isAuthenticated, aiRouter);
+app.use('/api/:tenant/messages', isAuthenticated, messagesRouter);
 
+// Serve static assets (Vite build) and fallback to index.html for SPA routing
+app.use(
+  express.static(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist')
+  )
+);
 
-// Fallback to worker for any other request (frontend routing)
+// Fallback to worker for any other request (e.g., legacy API routes still handled by worker)
 app.use(async (req, res, next) => {
   try {
     const env = { tenantId: res.locals.tenantId };
     const request = new Request(`http://${req.headers.host}${req.originalUrl}`, {
       method: req.method,
       headers: req.headers,
-      body: ['GET','HEAD','OPTIONS'].includes(req.method) ? undefined : JSON.stringify(req.body),
+      body: ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+        ? undefined
+        : JSON.stringify(req.body),
     });
-    const response = await worker.fetch(request, env);
+    const response = await (await import('../../worker/index.js')).default.fetch(
+      request,
+      env
+    );
     res.status(response.status);
     response.headers.forEach((value, name) => res.setHeader(name, value));
     const buf = await response.arrayBuffer();

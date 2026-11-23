@@ -9,13 +9,21 @@ RUN npm run build
 
 FROM node:20-slim
 WORKDIR /app
+# Copy Vite build output
 COPY --from=builder /app/dist ./dist
+# Copy server-side code and scripts
+COPY --from=builder /app/src ./src
+COPY --from=builder /app/worker ./worker
+COPY --from=builder /app/scripts ./scripts
 COPY package*.json ./
-RUN npm ci --only=production
-# Add non‑root user
+# Install production deps only (omit dev)
+RUN npm ci --omit=dev
+# Non-root user
 RUN addgroup --system app && adduser --system --ingroup app app
 USER app
+# Persistent data volume (SQLite files)
 VOLUME /app/data
 EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=5s CMD curl -f http://localhost:8787/health || exit 1
-CMD ["node","scripts/start-local-server.mjs"]
+# Health check uses a default tenant (adjust if needed)
+HEALTHCHECK --interval=30s --timeout=5s CMD curl -f http://localhost:8787/api/default/health || exit 1
+CMD ["node", "scripts/start-local-server.mjs"]

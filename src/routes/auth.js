@@ -11,9 +11,9 @@ authRouter.post('/magic', async (req, res) => {
   const tenantId = req.params.tenant;
   if (!email) return res.status(400).json({ error: 'Email required' });
   try {
-    const link = await requestMagicLink(email, tenantId);
-    // In production you'd email the link; for now we return it for demo.
-    res.json({ ok: true, link });
+    await requestMagicLink(email, tenantId);
+    // Link is emailed (or returned only in dev mode). Do not expose it in the response.
+    res.json({ ok: true, message: 'Check your email for the sign‑in link.' });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to create magic link' });
@@ -41,7 +41,7 @@ authRouter.get('/callback', async (req, res) => {
     const jwtSecret = process.env.JWT_SECRET || 'fallback-jwt-secret';
     const tokenJwt = jwt.sign({ tenant: tenantId, userId, email }, jwtSecret, { expiresIn: '7d' });
     // Redirect to UI root (or you can return JSON)
-    res.cookie('auth', tokenJwt, { httpOnly: true, sameSite: 'lax', maxAge: 7*24*60*60*1000 });
+    res.cookie('auth', tokenJwt, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 7*24*60*60*1000 });
     res.redirect(`/${tenantId}/`);
   } catch (e) {
     console.error(e);

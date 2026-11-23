@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const SQLiteStore = SQLiteStoreFactory(session);
 
 export const sessionMiddleware = session({
-  secret: process.env.SESSION_SECRET || 'fallback-secret',
+  secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   store: new SQLiteStore({
