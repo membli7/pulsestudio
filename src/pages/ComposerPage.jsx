@@ -126,7 +126,8 @@ export default function ComposerPage({
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
-      channelId: platform,
+      handle: platform === 'instagram' ? selectedHandle : undefined,
+      channelId: platform === 'instagram' && selectedHandle ? selectedHandle : platform,
       imageUrl,
       status: mode === 'scheduled' ? 'scheduled' : 'draft',
       dueAt: mode === 'scheduled' ? localDateTimeToNairobiIso(dueAt) : null,
@@ -159,7 +160,8 @@ export default function ComposerPage({
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
-      channelId: platform,
+      handle: platform === 'instagram' ? selectedHandle : undefined,
+      channelId: platform === 'instagram' && selectedHandle ? selectedHandle : platform,
       imageUrl,
       status: 'draft',
       dueAt: null,
@@ -274,13 +276,49 @@ export default function ComposerPage({
                 <button
                   type="button"
                   className="button button--quiet button--small"
-                  onClick={triggerInteractiveLogin}
+                  onClick={platform === 'instagram' && onOpenConnectInstagram ? onOpenConnectInstagram : triggerInteractiveLogin}
                   title="Opens Playwright browser to log into this platform and save your session cookies"
                 >
-                  <Icon name="link" size={15} /> Authenticate Session
+                  <Icon name="link" size={15} /> {platform === 'instagram' ? 'Connect / Switch Handle' : 'Authenticate Session'}
                 </button>
               </div>
             </div>
+
+            {platform === 'instagram' && (
+              <div style={{ marginTop: '0.85rem', padding: '0.85rem', background: 'var(--surface-sunken, #f8fafc)', borderRadius: '8px', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                  <label htmlFor="ig-handle-select" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Icon name="image" size={15} /> Instagram Handle:
+                  </label>
+                  {onOpenConnectInstagram && (
+                    <button type="button" className="text-button" onClick={onOpenConnectInstagram} style={{ fontSize: '0.8rem' }}>
+                      <Icon name="plus" size={13} /> Add another handle
+                    </button>
+                  )}
+                </div>
+                {instagramChannels.length > 0 ? (
+                  <select
+                    id="ig-handle-select"
+                    value={selectedHandle}
+                    onChange={(e) => setSelectedHandle(e.target.value)}
+                    style={{ width: '100%' }}
+                  >
+                    {instagramChannels.map((c) => (
+                      <option key={c.id} value={c.handle}>
+                        {c.name || c.handle} (● Connected via Playwright)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.35rem' }}>
+                    <span style={{ fontSize: '0.825rem', color: '#64748b' }}>No Instagram handle connected yet.</span>
+                    <button type="button" className="button button--primary button--small" onClick={onOpenConnectInstagram}>
+                      <Icon name="link" size={14} /> Connect Instagram Handle
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </fieldset>
 
           {/* AI Assist block */}

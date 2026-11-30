@@ -144,3 +144,69 @@ test('Worker API handles /api/posts/platforms and /api/posts/publish-now', async
   assert.equal(pubData.result.status, 'published');
   assert.equal(pubData.post.status, 'published');
 });
+
+test('SessionManager and Channels API connect and manage Instagram handles', async () => {
+  function makeReq(path, method = 'GET', body) {
+    return new Request(`http://127.0.0.1:8787${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://127.0.0.1:8787',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  // 1. Connect Instagram handle
+  const connectRes = await worker.fetch(
+    makeReq('/api/default/channels/connect-instagram', 'POST', {
+      handle: '@poppystudio_official',
+      simulation: true,
+    }),
+    {}
+  );
+  assert.equal(connectRes.status, 200);
+  const connectData = await connectRes.json();
+  assert.equal(connectData.ok, true);
+  assert.equal(connectData.channel.handle, '@poppystudio_official');
+  assert.equal(connectData.channel.service, 'instagram');
+  assert.equal(connectData.channel.status, 'connected');
+
+  // 2. List channels
+  const listRes = await worker.fetch(makeReq('/api/default/channels'), {});
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.ok(Array.isArray(listData.channels));
+  const found = listData.channels.find((c) => c.handle === '@poppystudio_official');
+  assert.ok(found, 'Connected Instagram handle should be listed');
+
+  // 3. Verify session
+  process.env.PLAYWRIGHT_SIMULATION = 'true';
+  const verifyRes = await worker.fetch(
+    makeReq('/api/default/channels/verify-instagram', 'POST', {
+      handle: 'poppystudio_official',
+    }),
+    {}
+  );
+  delete process.env.PLAYWRIGHT_SIMULATION;
+  assert.equal(verifyRes.status, 200);
+  const verifyData = await verifyRes.json();
+  assert.equal(verifyData.ok, true);
+  assert.equal(verifyData.loggedIn, true);
+
+  // 4. Disconnect channel
+  const delRes = await worker.fetch(
+    makeReq(`/api/default/channels/${connectData.channel.id}`, 'DELETE'),
+    {}
+  );
+  assert.equal(delRes.status, 200);
+  const delData = await delRes.json();
+  assert.equal(delData.ok, true);
+
+  // 5. Verify disconnected
+  const listAfter = await worker.fetch(makeReq('/api/default/channels'), {});
+  const listAfterData = await listAfter.json();
+  const foundAfter = listAfterData.channels.find((c) => c.id === connectData.channel.id);
+  assert.equal(foundAfter, undefined, 'Channel should be removed after disconnect');
+});
+

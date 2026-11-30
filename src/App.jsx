@@ -11,8 +11,9 @@ import InboxPage from './pages/InboxPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
 // Import server‑side APIs
-import { postsApi, ideasApi } from './lib/api.js';
+import { postsApi, ideasApi, channelsApi } from './lib/api.js';
 import { formatDate } from './lib/format.js';
+import ConnectInstagramModal from './components/ConnectInstagramModal.jsx';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -35,6 +36,40 @@ function makeId(prefix) {
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [localDrafts, setLocalDrafts] = useState([]);
+  const [channels, setChannels] = useState([]);
+  const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await channelsApi.list();
+        if (res && Array.isArray(res.channels)) {
+          setChannels(res.channels);
+        }
+      } catch (e) {
+        console.warn('Could not load channels:', e);
+      }
+    })();
+  }, []);
+
+  function handleChannelConnected(newChannel) {
+    setChannels((prev) => [newChannel, ...prev.filter((c) => c.id !== newChannel.id)]);
+    setNotice({
+      type: 'success',
+      message: `Connected ${newChannel.name || newChannel.handle}! Playwright session is ready for posting.`,
+    });
+  }
+
+  async function handleDisconnectChannel(channel) {
+    if (!window.confirm(`Disconnect ${channel.handle} from Poppy?`)) return;
+    try {
+      await channelsApi.disconnect(channel.id);
+      setChannels((prev) => prev.filter((c) => c.id !== channel.id));
+      setNotice({ type: 'success', message: `Disconnected ${channel.handle}.` });
+    } catch (err) {
+      setNotice({ type: 'error', message: `Failed to disconnect: ${err.message}` });
+    }
+  }
 
 useEffect(() => {
   // Load posts from server on mount
@@ -255,13 +290,13 @@ useEffect(() => {
   function renderPage() {
     switch (activePage) {
       case 'calendar':
-        return <CalendarPage posts={localDrafts} localDrafts={localDrafts} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isLocalMode={true} />;
+        return <CalendarPage posts={localDrafts} localDrafts={localDrafts} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isLocalMode={channels.length === 0} />;
       case 'compose':
         return (
           <ComposerPage
             key={editingPost?.id || `new-${starterText.slice(0, 12)}`}
-            channels={[]}
-            isConnected={true}
+            channels={channels}
+            isConnected={channels.length > 0}
             editingPost={editingPost}
             initialText={starterText}
             initialImage={starterImage}
@@ -270,32 +305,40 @@ useEffect(() => {
             onSaveDraft={saveLocalDraft}
             onPublishNow={publishNowWithPlaywright}
             onCancel={() => setPage('calendar')}
+            onOpenConnectInstagram={() => setIsConnectModalOpen(true)}
           />
         );
       case 'editor':
         return <PhotoEditorPage onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
       case 'ideas':
-        return <IdeasPage ideas={[]} localIdeas={localIdeas} isConnected={false} onCreateIdea={createIdea} onCompose={(seed) => startCompose(seed)} />;
+        return <IdeasPage ideas={[]} localIdeas={localIdeas} isConnected={channels.length > 0} onCreateIdea={createIdea} onCompose={(seed) => startCompose(seed)} />;
       case 'analytics':
-        return <AnalyticsPage posts={localDrafts} channelCount={0} aggregateMetrics={[]} metricsWarning="" onSync={() => {}} isSyncing={false} />;
+        return <AnalyticsPage posts={localDrafts} channelCount={channels.length} aggregateMetrics={[]} metricsWarning="" onSync={() => {}} isSyncing={false} />;
       case 'inbox':
-        return <InboxPage channels={[]} isConnected={false} />;
+        return <InboxPage channels={channels} isConnected={channels.length > 0} />;
       case 'settings':
-        return <SettingsPage onNavigate={() => {}} />;
+        return (
+          <SettingsPage
+            channels={channels}
+            onOpenConnectInstagram={() => setIsConnectModalOpen(true)}
+            onDisconnectChannel={handleDisconnectChannel}
+            onNavigate={(p) => setPage(p)}
+          />
+        );
       case 'dashboard':
       case 'overview':
       default:
         return (
           <DashboardPage
-            channels={[]}
+            channels={channels}
             posts={localDrafts}
             ideas={[]}
             localDrafts={localDrafts}
             localIdeas={localIdeas}
             aggregateMetrics={[]}
-            isConnected={false}
-            connectionState="local-only"
-            workspaceName="Poppy Local Studio"
+            isConnected={channels.length > 0}
+            connectionState={channels.length > 0 ? 'connected' : 'local-only'}
+            workspaceName={channels.length > 0 ? `Poppy Studio (${channels[0].handle})` : 'Poppy Local Studio'}
             lastSynced={null}
             onCompose={(seed) => startCompose(seed)}
             onSettings={() => setPage('settings')}
@@ -339,6 +382,29 @@ useEffect(() => {
         <header className="topbar">
           <div className="topbar__context"><span className="topbar__breadcrumb">Poppy <span aria-hidden="true">/</span> Social Studio</span><span className="topbar__date">{today} · Africa/Nairobi</span></div>
           <div className="topbar__actions">
+            {channels.length > 0 ? (
+              <button
+                type="button"
+                className="button button--quiet button--small"
+                onClick={() => setIsConnectModalOpen(true)}
+                title="Instagram account connected via Playwright"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', border: '1px solid var(--border-color, #e2e8f0)' }}
+              >
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#16a34a', display: 'inline-block' }} />
+                <strong>{channels[0].name || channels[0].handle}</strong>
+                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Instagram</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button button--quiet button--small"
+                onClick={() => setIsConnectModalOpen(true)}
+                style={{ color: '#e1306c', borderColor: '#e1306c', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Icon name="image" size={15} />
+                <span>Connect Instagram</span>
+              </button>
+            )}
             <button className="icon-button" type="button" aria-label="Toggle theme" title="Toggle theme" aria-pressed={theme === 'dark'} onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
             <button className="button button--primary topbar__compose" type="button" onClick={() => startCompose()}><Icon name="plus" size={17} />New post</button>
           </div>
@@ -348,6 +414,12 @@ useEffect(() => {
           <div className="page-container">{renderPage()}</div>
         </main>
       </div>
+
+      <ConnectInstagramModal
+        isOpen={isConnectModalOpen}
+        onClose={() => setIsConnectModalOpen(false)}
+        onConnected={handleChannelConnected}
+      />
 
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{notice.type !== 'error' ? notice.message : ''}</div>
       <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{notice.type === 'error' ? notice.message : ''}</div>
