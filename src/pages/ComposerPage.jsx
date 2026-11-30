@@ -84,6 +84,7 @@ export default function ComposerPage({
       text: text.trim(),
       imageUrl: imageUrl.trim(),
       platform,
+      handle: platform === 'instagram' ? selectedHandle : undefined,
       dryRun,
     };
 
