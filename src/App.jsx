@@ -33,6 +33,11 @@ function makeId(prefix) {
 }
 
 export default function App({ user, onLogout }) {
+  useEffect(() => {
+    const reload = () => postsApi.list().then(result => setLocalDrafts(result.posts || [])).catch(() => {});
+    window.addEventListener('poppy:posts-changed', reload);
+    return () => window.removeEventListener('poppy:posts-changed', reload);
+  }, []);
   const [activePage, setActivePage] = useState('dashboard');
   const [localDrafts, setLocalDrafts] = useState([]);
   const [channels, setChannels] = useState([]);

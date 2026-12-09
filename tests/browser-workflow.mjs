@@ -34,6 +34,12 @@ test('real Chromium: isolated sessions, preparation, verification pause, single 
     assert.equal((await workflow.sessions.get('user-a/channel-b').context.cookies()).length, 0);
     assert.equal(workflow.status('other-user', account).status, 'closed');
 
+    const extraTab = await session.context.newPage();
+    await session.page.close();
+    await workflow.open('user-a', account);
+    assert.equal(directories.length, 2, 'closed managed tab reuses the existing profile context');
+    assert.equal(session.page.isClosed(), false);
+    await extraTab.close();
     await session.page.setContent('<h1>Verify you are human</h1>');
     assert.equal((await workflow.prepare('user-a', account, 'First post')).status, 'manual_action');
     await session.page.goto('https://x.com/compose/post');

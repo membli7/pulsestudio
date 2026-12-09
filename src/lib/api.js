@@ -114,3 +114,8 @@ export const browserApi = {
   status: id => requestJson(`/api/default/channels/${encodeURIComponent(id)}/browser/status`),
   action: (id, action, data = {}) => requestJson(`/api/default/channels/${encodeURIComponent(id)}/browser/${action}`, { method: 'POST', body: JSON.stringify(data) }),
 };
+
+export const jobsApi = {
+  list: () => requestJson('/api/default/jobs'),
+  resolve: (id, input) => requestJson(`/api/default/jobs/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify(input) }),
+};

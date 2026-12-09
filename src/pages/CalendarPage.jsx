@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import PublishingHistory from '../components/PublishingHistory.jsx';
 import Icon from '../components/Icon.jsx';
 import { formatDate, platformLabel } from '../lib/format.js';
 
@@ -49,6 +50,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
         </div>
       )}
 
+      <PublishingHistory />
       <div className="filter-row" role="group" aria-label="Filter items">
         <button key="all" className={`filter-pill${filter === 'all' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
         <button className={`filter-pill${filter === 'scheduled' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'scheduled'} onClick={() => setFilter('scheduled')}>Reminders</button>

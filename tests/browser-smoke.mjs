@@ -47,25 +47,33 @@ test('served browser: signup, drafts, ideas, reminders, account shortcuts and si
     await page.getByRole('heading',{name:'@browser-test'}).waitFor();
     // Verify the confirmation UI contract without opening a real social account.
     let confirmCalls = 0;
+    let prepareCalls = 0;
     await page.route('**/api/default/channels/*/browser/*', async route => {
       const action = route.request().url().split('/').at(-1);
       const input = route.request().method() === 'POST' ? route.request().postDataJSON() : {};
+      if (action === 'prepare') prepareCalls++;
       if (action === 'confirm') {
         assert.equal(input.confirmed, true);
         assert.equal(input.reviewId, 'synthetic-review');
         confirmCalls++;
       }
       await route.fulfill({ json: action === 'prepare'
-        ? { status: 'prepared', message: 'Review in the browser.', review: { id: 'synthetic-review', text: input.text, account: '@browser-test' } }
-        : { status: action === 'confirm' ? 'verified' : 'closed', message: action === 'confirm' ? 'Synthetic platform confirmed.' : 'Open browser.' } });
+        ? { status: 'prepared', message: 'Review in the browser.', review: { id: 'synthetic-review', text: input.text, account: '@browser-test', expiresAt: Date.now() + (prepareCalls === 1 ? -1000 : 300000) } }
+        : { status: action === 'confirm' ? 'verified' : action === 'close' ? 'closed' : 'manual_action', message: action === 'confirm' ? 'Synthetic platform confirmed.' : 'Open browser.' } });
     });
     await page.getByRole('button',{name:'New post',exact:true}).first().click();
     await page.locator('#post-platform').selectOption('instagram');
     await page.locator('textarea').first().fill('Prepared from the composer');
     await page.getByRole('button',{name:'Prepare caption in browser',exact:true}).click();
+    await page.getByText('Approval expired. Prepare the caption again to review a new approval.').waitFor();
+    await page.getByRole('button',{name:'Prepare caption in browser',exact:true}).click();
     const confirmButton = page.getByRole('button',{name:'Confirm and submit once',exact:true});
     await confirmButton.waitFor();
     assert.equal(await confirmButton.isDisabled(),true);
+    await page.getByRole('checkbox').check();
+    await page.locator('textarea').first().fill('Changed caption');
+    await page.locator('textarea').first().fill('Prepared from the composer');
+    assert.equal(await page.getByRole('checkbox').isChecked(), false);
     await page.getByRole('checkbox').check();
     await confirmButton.click();
     await page.getByText('Synthetic platform confirmed.',{exact:true}).waitFor();

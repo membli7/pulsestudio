@@ -1,9 +1,11 @@
 import { randomBytes, createHash, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getDb } from './db.js';
+import { PublishingJobs } from './posting/publishingJobs.js';
 import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
 
+const publishingJobs = new PublishingJobs(browserWorkflow);
 const scrypt = promisify(scryptCallback);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const token = () => randomBytes(32).toString('hex');
@@ -106,10 +108,17 @@ export async function localApi(request) {
     if (!user) return json({ error: 'Sign in to your workspace.', code: 'unauthenticated' }, 401);
     if (p === '/api/auth/me') return json({ user: publicUser(user) });
     if (p === '/api/health') return json({ ok: true, mode: 'browser-assisted' });
-    const match = p.match(/^\/api\/([^/]+)\/(posts|ideas|channels|messages|ai)(?:\/(.*))?$/);
+    const match = p.match(/^\/api\/([^/]+)\/(posts|ideas|channels|messages|ai|jobs)(?:\/(.*))?$/);
     if (!match || match[1] !== 'default' && match[1] !== user.id) return json({ error: 'Workspace not found.' }, 404);
     const [, , resource, id = ''] = match;
     const workspace = getDb(user.id);
+    publishingJobs.init(workspace);
+    if (resource === 'jobs') {
+      if (!id && request.method === 'GET') return json({ jobs: publishingJobs.list(workspace) });
+      const resolve = id.match(/^([a-zA-Z0-9-]+)\/resolve$/);
+      if (resolve && request.method === 'POST') return json({ job: publishingJobs.resolve(workspace, resolve[1], await bodyOf(request)) });
+      return json({ error: 'Job route not found.' }, 404);
+    }
     const browserAction = resource === 'channels' && id.match(/^([a-zA-Z0-9_-]+)\/browser\/(open|status|prepare|confirm|close)$/);
     if (browserAction) {
       const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(browserAction[1]);
@@ -120,8 +129,8 @@ export async function localApi(request) {
       const body = await bodyOf(request);
       if (action === 'open') return json(await browserWorkflow.open(user.id, channel));
       if (action === 'close') return json(await browserWorkflow.close(user.id, channel));
-      if (action === 'prepare') return json(await browserWorkflow.prepare(user.id, channel, body.text));
-      return json(await browserWorkflow.confirm(user.id, channel, body.reviewId, body.confirmed));
+      if (action === 'prepare') return json(await publishingJobs.prepare(workspace, user.id, channel, body));
+      return json(await publishingJobs.confirm(workspace, user.id, channel, body));
     }
     if (resource === 'ai') {
       // Existing optional AI proxy retains validation; no social credentials are shared.

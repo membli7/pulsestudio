@@ -289,7 +289,7 @@ export default function ComposerPage({
               <select id="browser-account" value={browserChannel?.id || ''} onChange={event => setBrowserChannelId(event.target.value)}>
                 {browserChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.handle}</option>)}
               </select>
-              <BrowserAccountPanel key={browserChannel.id} channel={browserChannel} text={text} composer />
+              <BrowserAccountPanel key={browserChannel.id} channel={browserChannel} text={text} imageUrl={imageUrl} postId={editingPost?.id} composer />
             </> : <p>Add an account in Settings to use an isolated browser profile. You can still save drafts below.</p>}
           </section>
 

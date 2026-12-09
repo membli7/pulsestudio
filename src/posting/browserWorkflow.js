@@ -14,7 +14,7 @@ export const COMPOSERS = {
 };
 
 export class BrowserWorkflow {
-  constructor({ launch, profileRoot = root } = {}) {
+  constructor({ launch, profileRoot = root, maxContexts = 4 } = {}) {
     this.launch = launch || (async directory => {
       const { chromium } = await import('playwright');
       return chromium.launchPersistentContext(directory, { headless: false, viewport: { width: 1280, height: 850 } });
@@ -22,6 +22,8 @@ export class BrowserWorkflow {
     this.profileRoot = profileRoot;
     this.sessions = new Map();
     this.locks = new Set();
+    this.opening = new Set();
+    this.maxContexts = maxContexts;
   }
 
   key(userId, channel) {
@@ -44,15 +46,31 @@ export class BrowserWorkflow {
     return this.exclusive(userId, channel, async key => {
       let session = this.sessions.get(key);
       if (session && !session.page.isClosed()) { await session.page.bringToFront(); return this.publicState(session); }
-      let context;
-      try { context = await this.launch(path.join(this.profileRoot, userId, channel.id)); }
-      catch { throw fail('Could not start Chromium. Run npx playwright install chromium, close any other process using this account profile, and try again.', 503); }
-      const page = context.pages()[0] || await context.newPage();
-      page.setDefaultTimeout(5000);
-      session = { context, page, channel, status: 'manual_action', message: 'Sign in in the account browser. Complete any verification there, then prepare your post.', review: null };
-      this.sessions.set(key, session);
-      context.on('close', () => { if (this.sessions.get(key) === session) this.sessions.delete(key); });
-      try { await page.goto(SUPPORTED_PLATFORMS[channel.platform].composeUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }); }
+      if (session) {
+        // The user may close the managed tab while leaving another tab in this profile.
+        session.page = await session.context.newPage();
+        session.page.setDefaultTimeout(5000);
+        session.review = null;
+        if (!['submitted', 'submission_unknown', 'verified'].includes(session.status)) {
+          this.pause(session, 'Account tab reopened. Review the account and prepare the caption again.');
+        }
+      } else {
+        if (this.sessions.size + this.opening.size >= this.maxContexts) throw fail(`At most ${this.maxContexts} account browsers can be open at once. Close an account browser before opening another.`, 429);
+        this.opening.add(key);
+        let context;
+        try {
+          context = await this.launch(path.join(this.profileRoot, userId, channel.id));
+          const page = context.pages()[0] || await context.newPage();
+          page.setDefaultTimeout(5000);
+          session = { context, page, channel, status: 'manual_action', message: 'Sign in in the account browser. Complete any verification there, then prepare your post.', review: null };
+          this.sessions.set(key, session);
+          context.on('close', () => { if (this.sessions.get(key) === session) this.sessions.delete(key); });
+        } catch {
+          if (context) await context.close().catch(() => {});
+          throw fail('Could not start Chromium. Run npx playwright install chromium, close any other process using this account profile, and try again.', 503);
+        } finally { this.opening.delete(key); }
+      }
+      try { await session.page.goto(SUPPORTED_PLATFORMS[channel.platform].composeUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }); }
       catch { session.message = 'The platform did not finish loading. Check the account browser and your connection.'; }
       return this.publicState(session);
     });
