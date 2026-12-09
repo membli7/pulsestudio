@@ -26,14 +26,19 @@ async function requestJson(path, options = {}) {
   return payload;
 }
 
-function getTenantId() {
-  const parts = window.location.pathname.split('/').filter(Boolean);
-  return parts[0] || 'default';
-}
+function getTenantId() { return 'default'; }
+
+export const authApi = {
+  me: () => requestJson('/api/auth/me'),
+  config: () => requestJson('/api/auth/config'),
+  login: (body, register = false) => requestJson(`/api/auth/${register ? 'register' : 'login'}`, { method: 'POST', body: JSON.stringify(body) }),
+  logout: () => requestJson('/api/auth/logout', { method: 'POST' }),
+};
 
 // Channels & Accounts API
 export const channelsApi = {
   list: () => requestJson(`/api/${getTenantId()}/channels`),
+  create: (data) => requestJson(`/api/${getTenantId()}/channels`, { method: "POST", body: JSON.stringify(data) }),
   connectInstagram: (handle, simulation = false) =>
     requestJson(`/api/${getTenantId()}/channels/connect-instagram`, {
       method: 'POST',

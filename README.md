@@ -1,136 +1,66 @@
 # Poppy Social Studio
 
-Poppy is a local-first creative workspace for photo editing, AI image generation, post planning, and universal social media publishing powered by Playwright. Everything stays on your device and publishes directly to social networks using local browser automation.
+Poppy is a local-first social planning workspace. Create drafts, edit photos, collect ideas, add account shortcuts, and set publishing reminders. Open the real platform to review and publish or message someone. Browser-assisted use needs no paid social API subscription.
 
-## Run locally
+## Run
 
-In PowerShell:
+Use Node 24, then `npm install` and `npm start`. Open the localhost URL printed in the terminal (normally http://127.0.0.1:8787). Create an account with an email and a password of at least 12 characters. The email is a local account identifier; password signup does not send verification mail. Password recovery is not implemented yet.
 
-```powershell
-cd C:\Users\ADMIN\Desktop\poppy
-npm.cmd start
-```
+`npm run api` starts the same server without rebuilding. For frontend development, run that server and `npm run web:dev` in separate terminals. Vite proxies API calls to port 8787, so keep that port available for development.
 
-Poppy runs at <http://127.0.0.1:8787> (or another available port if 8787 is in use). When started, Poppy also boots the background Playwright Scheduler to automatically monitor and dispatch scheduled posts when due.
+The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and Playwright adapters are retained for reference, not used by the application. Cloudflare and Docker deployment are not supported by this local-only release.
 
-For UI hot reload, run `npm.cmd run web:dev` and open <http://127.0.0.1:5173>.
+## Sign in with Google
 
-Checks:
+1. Create an OAuth **Web application** client in Google Cloud Console and configure its consent screen/test users.
+2. Register `http://127.0.0.1:8787/api/auth/google/callback` as an authorized redirect URI.
+3. Copy the Google settings from `.env.example` into your existing `.env`, then enter your client ID and secret. Do not overwrite other local settings or commit secrets.
+4. Restart Poppy and open the app on port 8787. The Continue with Google button appears when all three settings are present.
 
-```powershell
-npm.cmd test
-npm.cmd run build
-```
+The server uses an authorization code exchange with PKCE and browser-bound, single-use state, then reads verified identity from Google's userinfo endpoint. Provider access tokens are not persisted. Google identity and social platform connections are separate. A matching password account is not silently linked to a Google identity: use its password instead.
 
-The local server binds only to `127.0.0.1`; it does not deploy or expose Poppy on the network.
+Google setup reference: https://developers.google.com/identity/openid-connect/openid-connect
 
-## Universal Social Publishing with Playwright
+## Accounts and browser companion
 
-Poppy uses **Playwright** (`@playwright/test` / `playwright-core`) to automate publishing directly to all major social platforms without requiring expensive third-party buffer subscriptions or API developer keys:
+In Settings, add an account label and platform. These are **shortcuts**, not verified OAuth connections. The composer copies a caption and opens a platform tab; attach the media and submit there. Messages links open the real inbox. Poppy does not import messages, followers, reach, or reactions.
 
-- **Supported Platforms**:
-  - **X (Twitter)** (`https://x.com/compose/post`)
-  - **LinkedIn** (`https://www.linkedin.com/feed/`)
-  - **Facebook** (`https://www.facebook.com/`)
-  - **Instagram** (`https://www.instagram.com/`)
-  - **Threads** (`https://www.threads.net/`)
-  - **YouTube Community** (`https://studio.youtube.com/`)
-  - **Fediverse / Mastodon** (`https://mastodon.social/publish` or custom instance)
-  - **Pinterest & TikTok** (image/video pin & upload studio)
-  - **Multi-Post**: Broadcast simultaneously across all channels (`platform="all"`)
+For the optional Chrome/Edge extension:
 
-### Trigger Modes
-1. **Publish Immediately (⚡)**:
-   - Click **Publish to [Platform] Now** in the Composer or call `POST /api/:tenant/posts/publish-now`.
-   - Playwright launches the persistent context, loads the platform compose interface, fills text and attaches media, and finalizes the post.
-2. **Scheduled Posts (⏰)**:
-   - Select **Schedule for later** in the Composer or call `POST /api/:tenant/posts` with `status: 'scheduled'` and `due_at`.
-   - The built-in **PostScheduler** runs every 30 seconds (or run on demand via `node scripts/run-scheduler.mjs`) to publish due posts automatically.
+1. Open `chrome://extensions` or `edge://extensions`.
+2. Enable Developer mode, choose **Load unpacked**, and select this repository's `extension` folder.
+3. Open Poppy Browser Companion, select your platforms, and click **Open selected platforms**.
 
-### Session & Login Management
-- **Persistent Profiles**: Stored locally in `.work/sessions/<tenant>/<platform>/`.
-- **One-Time Login**: Click **Authenticate Session** in the Composer (or call `POST /api/:tenant/posts/interactive-login`) to launch a visible browser window where you can log into your account. All cookies and localStorage remain saved in that platform's profile for future automated posts.
-- **Simulation / Dry-Run**: Check **Simulate run (Dry-Run)** in the Composer or set `PLAYWRIGHT_SIMULATION=true` to preview the automated execution safely without submitting live posts.
+The extension stores only selected platform names. It does not request host, password, cookie, scripting, or page-reading permissions. It opens ordinary tabs in the current browser profile. Use separate browser profiles for different accounts on the same platform. The extension is a standalone launcher; it does not synchronize the Poppy account list.
 
-## What Poppy provides
+Use your browser password manager or an established password vault. Poppy deliberately does not implement its own social-password vault. Browser sessions remain controlled by the browser and platform; removing a Poppy shortcut does not log the platform out.
 
-### Photo Editor
+## Storage and reminders
 
-A full-featured image editor built on Filerobot for advanced photo editing:
+Each new account has a separate SQLite workspace under `data/`; session tokens are random and only their hashes are stored. Passwords use salted scrypt hashes. Session cookies are HttpOnly and SameSite=Lax. The server binds to loopback and checks request origins. This is local authentication, not an encrypted disk vault or a hosted SaaS deployment.
 
-- **Adjustments**: Brightness, contrast, saturation, warmth, blur, sepia, grayscale
-- **Presets**: One-click color grading filters for Instagram, blog, social media
-- **Watermarks**: Add text overlays with customizable positions and styles
-- **Crop & Resize**: Social format presets (1:1, 4:5, 16:9, 9:16, 4:3)
-- **Rotate & Flip**: Orientation transformations
-- **Text Overlay**: Caption your visuals directly in the editor
+Existing `data/default.sqlite`, other old databases, browser gallery keys, and `.work/sessions` are preserved and are **not automatically assigned** to new accounts. Assigning old shared content to the first person who signs up would expose it. A deliberate migration is needed if you want that content moved.
 
-### AI Image Generation
+Photo gallery copies remain in browser storage, keyed by workspace; they are not encrypted and can be lost when browser data is cleared. Download important photos. Back up `data/` while the server is stopped; include existing files rather than deleting/resetting them.
 
-**Photo editor → AI tab** — describe an image and Poppy generates it using Pollinations.ai:
+A scheduled item is a **publishing reminder** visible in Calendar and Dashboard, including overdue items. It does not send an OS notification or publish automatically; open Poppy to review it. The automatic Playwright scheduler is disabled. Historical simulation results are labelled simulated, never published.
 
-- Output matches selected social formats (up to 768 × 768 pixels)
-- Generated images have a public `image.pollinations.ai` URL
-- Use **Copy URL** or **Use in post** to attach images to Buffer posts
-- Free tier allows roughly one image every 45 seconds
+## Open-source strategy and limitations
 
-### AI Writing Assist
+Self-hosting software can remove vendor subscription costs, but it cannot remove platform access requirements. Postiz is an option for a later official-API integration; its self-hosted edition still needs your own developer applications and approvals. Browser-assisted manual posting supports personal accounts where the platform itself allows those actions; it does not require changing an account to business solely for Poppy.
 
-**Composer → AI tab** — draft captions, hashtags, or polish existing text:
+Do not treat Playwright as a universal API substitute. X explicitly disallows non-API website scripting for automation. A cloud browser would not remove that restriction. Check each platform before adding an automatic connector.
 
-- Generate captions based on your topic
-- Create relevant hashtags
-- Polish drafts for clarity and rhythm
-- Free Pollinations requests are rate-limited to about one every 45 seconds
+References:
+- https://github.com/gitroomhq/postiz-app
+- https://help.x.com/en/rules-and-policies/x-automation
 
-### Local Storage
+The optional AI tools still call Pollinations and send their prompts externally. Availability, price, and limits are provider-controlled, not guaranteed free. No paid integration was added. A fully offline model backend is not part of this change.
 
-All drafts, ideas, photos, and edits are saved in your browser's localStorage:
+## Verification
 
-- Drafts appear in your Calendar and can be scheduled for later
-- Ideas are saved to your personal backlog
-- Your gallery stores edited photos locally
-- Close the browser tab and your unsaved work is preserved... until you clear localStorage
+- `npm test`: unit/API tests, including password login/logout, workspace isolation, CRUD, date validation, origin rejection, and a mocked Google code exchange/replay test.
+- `npm run build`: production React build.
+- `node --test tests/browser-smoke.mjs`: headless browser workflow against a disposable in-memory server; requires an installed Playwright Chromium browser.
 
-## Photo Editor: Filerobot Integration
-
-Poppy uses [Filerobot Image Editor](https://github.com/scaleflex/filerobot-image-editor) (v5 beta) for the photo editor. To open the full editor:
-
-1. In the Photo Editor, click the **Filerobot** tab
-2. Your current image loads as the source
-3. Use the tabs to adjust, annotate, add watermarks, apply filters, or resize
-4. On **Save**, the edited image returns to Poppy's custom editor
-5. Use **Save to gallery** or **Create post with this photo** to persist
-
-Filerobot features include:
-- **Adjust**: Color balance, brightness, contrast, saturation
-- **Annotate**: Drawing tools, text overlays, signatures
-- **Watermark**: Brand overlays and logo protection
-- **Filters**: Color grading presets
-- **Resize**: Crop and export at custom dimensions
-
-**Note**: Filerobot exports edited images as local data URLs. Buffer requires publicly accessible HTTPS URLs for images, so edited local files cannot be uploaded directly. Use the public Pollinations URL for AI-generated images when publishing.
-
-## Pollinations AI
-
-Poppy uses the free [Pollinations.ai](https://pollinations.ai) API for text-to-image generation and writing assistance.
-
-- **No key required** for the free tier
-- Requests are proxied through the local server for security
-- Free tier caps: ~1 image per 45 seconds, max 768 × 768 area
-- Adds a small logo watermark to free-tier images
-- Review AI output before publishing; it can be inaccurate
-
-References: [Pollinations](https://pollinations.ai) and the [Pollinations API docs](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md).
-
-## Project layout
-
-- `src/` — Poppy user interface and browser-side API client.
-- `worker/` — local server API handlers for AI proxy routes; no arbitrary queries.
-- `scripts/start-local-server.mjs` — local-only Node server.
-- `tests/` — deterministic tests using stubbed upstream responses.
-
-## References
-
-- [Filerobot Image Editor](https://github.com/scaleflex/filerobot-image-editor#readme)
-- [Pollinations AI](https://pollinations.ai)
+Live Google sign-in requires your OAuth setup and has not been verified against a real Google account. Live social publishing/messaging, cloud computers, account-cookie vaults, external analytics, and extension-store distribution are not implemented or claimed.

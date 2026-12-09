@@ -68,7 +68,6 @@ export default function DashboardPage({
 
   const upcomingPosts = useMemo(() => {
     return scheduledPosts
-      .filter((post) => !post.dueAt || new Date(post.dueAt).getTime() >= Date.now())
       .sort((a, b) => new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
   }, [scheduledPosts]);
 
@@ -146,7 +145,7 @@ export default function DashboardPage({
           </span>
           <span className="eyebrow">{workspaceName || 'Poppy Social Studio'}</span>
           <h1 id="page-title" tabIndex="-1">
-            Dashboard & Workspace Insights
+            Your workspace
           </h1>
           <p className="welcome-copy">
             Local-first creative workspace for photo editing, AI image generation, and post planning.
@@ -239,7 +238,7 @@ export default function DashboardPage({
       {isConnected ? (
         <div className="notice notice--connected" role="status">
           <span className="status-dot" aria-hidden="true" />
-          <div className="notice-body"><strong>Connected</strong></div>
+          <div className="notice-body"><strong>Browser shortcuts ready</strong><p>Review and publish on each platform. No account data is synchronized.</p></div>
         </div>
       ) : (
         <div className="notice notice--warning" role="status">
@@ -248,12 +247,12 @@ export default function DashboardPage({
         </div>
       )}
 
-      {localDrafts.length > 0 && (
+      {(localDrafts.length > 0 || upcomingPosts.length > 0) && (
         <section className="panel panel--upcoming" aria-labelledby="upcoming-heading">
           <div className="panel__heading">
             <div>
               <p className="eyebrow">Publishing pipeline</p>
-              <h2 id="upcoming-heading">Upcoming items</h2>
+              <h2 id="upcoming-heading">Drafts & publishing reminders</h2>
             </div>
             <button
               className="icon-button"
@@ -273,7 +272,7 @@ export default function DashboardPage({
                     <strong>{post.dueAt ? formatDate(post.dueAt) : 'Saved'}</strong>
                   </span>
                   <div className="upcoming-item__body">
-                    <strong>{shortText(post.text, 68)}</strong>
+                    <strong>{shortText(post.text, 68)}</strong><button className="text-button" onClick={() => onEditPost?.(post)}>Review post</button>
                   </div>
                 </li>
               ))}

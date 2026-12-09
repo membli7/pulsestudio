@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"Poppy Browser Companion","version":"1.0.0","description":"Open your social workspaces. No passwords, cookies or page access.","permissions":["storage"],"action":{"default_popup":"popup.html"}}

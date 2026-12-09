@@ -15,7 +15,7 @@ import { aiApi } from '../lib/api.js';
 // Lazy-load Filerobot to avoid bloating the initial bundle
 const FilerobotImageEditor = lazy(() => import('react-filerobot-image-editor'));
 
-export default function PhotoEditorPage({ onCompose, onSaveToDrafts }) {
+export default function PhotoEditorPage({ onCompose, onSaveToDrafts, userId }) {
   const [currentImageSrc, setCurrentImageSrc] = useState(SAMPLE_TEMPLATES[0].url);
   const [selectedRatio, setSelectedRatio] = useState('1:1');
   const [activeFilterId, setActiveFilterId] = useState('normal');
@@ -29,7 +29,7 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts }) {
   const [activeTab, setActiveTab] = useState('crop'); // 'crop' | 'filters' | 'adjust' | 'text' | 'gallery' | 'filerobot'
   const [isComparing, setIsComparing] = useState(false);
   const [editorNotice, setEditorNotice] = useState({ type: '', message: '' });
-  const [savedPhotos, setSavedPhotos] = useState(() => readLocalItems('poppy.savedPhotos'));
+  const [savedPhotos, setSavedPhotos] = useState(() => readLocalItems(`poppy.${userId}.savedPhotos`));
   const [imageMeta, setImageMeta] = useState({ width: 0, height: 0, aspectName: 'Square' });
   const [urlInput, setUrlInput] = useState('');
   const [showUrlDialog, setShowUrlDialog] = useState(false);
@@ -405,14 +405,20 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts }) {
       createdAt: new Date().toISOString(),
     };
     const updated = [item, ...savedPhotos.slice(0, 19)];
-    writeLocalItems('poppy.savedPhotos', updated);
+    if (!writeLocalItems(`poppy.${userId}.savedPhotos`, updated)) {
+      setEditorNotice({ type: 'error', message: 'Browser storage is full or unavailable. Download your photo to keep it.' });
+      return;
+    }
     setSavedPhotos(updated);
     setEditorNotice({ type: 'success', message: 'Saved photo to your Poppy Studio library.' });
   }
 
   function deleteFromGallery(id) {
     const updated = savedPhotos.filter((p) => p.id !== id);
-    writeLocalItems('poppy.savedPhotos', updated);
+    if (!writeLocalItems(`poppy.${userId}.savedPhotos`, updated)) {
+      setEditorNotice({ type: 'error', message: 'Browser storage is full or unavailable. Download your photo to keep it.' });
+      return;
+    }
     setSavedPhotos(updated);
     setEditorNotice({ type: 'success', message: 'Removed photo from library.' });
   }
@@ -728,7 +734,7 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts }) {
                   </div>
                 )}
 
-                <p className="ai-footnote"><Icon name="clock" size={14} />Free Pollinations requests are limited to about one image every 45 seconds and add a small logo. Prompts are sent to pollinations.ai.</p>
+                <p className="ai-footnote"><Icon name="clock" size={14} />Optional external service. Prompts are sent to pollinations.ai; availability and usage limits depend on the provider.</p>
               </div>
             )}
 

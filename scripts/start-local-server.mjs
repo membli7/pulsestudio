@@ -3,12 +3,13 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/index.js';
-import { postScheduler } from '../src/posting/scheduler.js';
+import { localApi } from '../src/localApi.js';
+try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distRoot = path.resolve(projectRoot, 'dist');
 const defaultPort = 8787;
-const bodyLimit = 32_000;
+const bodyLimit = 8_000_000;
 const mimeTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
@@ -141,7 +142,7 @@ const environment = {
 const server = createServer(async (incoming, outgoing) => {
   try {
     const request = await toWebRequest(incoming, actualPort);
-    const result = await worker.fetch(request, environment);
+    const result = await localApi(request) || await worker.fetch(request, environment);
     sendResponse(outgoing, result);
   } catch (error) {
     if (error?.statusCode === 413) {
@@ -163,7 +164,7 @@ server.once('listening', () => {
   console.log(`Poppy is running locally at http://${host}:${actualPort}`);
   console.log('Running in local-only mode (no external Buffer key required)');
   // Start Playwright post scheduler for automated scheduled posts
-  postScheduler.start({ intervalMs: 30000 });
+  // Browser-assisted reminders never submit content automatically.
 });
 server.on('error', (error) => {
   if (error?.code === 'EADDRINUSE' && !fallbackAttempted) {

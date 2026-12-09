@@ -9,13 +9,13 @@ function compactText(text, limit = 120) {
 
 export default function CalendarPage({ posts = [], localDrafts = [], isConnected, onCompose, onConnect, onEdit, onDelete }) {
   const [filter, setFilter] = useState('all');
-  const allItems = [...posts, ...localDrafts];
+  const allItems = [...new Map([...posts, ...localDrafts].map(item => [item.id, item])).values()];
 
   const sortedItems = useMemo(() => {
     return [...allItems].sort((a, b) => {
       const aDate = new Date(a.dueAt || a.createdAt || 0).getTime();
       const bDate = new Date(b.dueAt || b.createdAt || 0).getTime();
-      return filter === 'published' || filter === 'scheduled'
+      return filter === 'published'
         ? bDate - aDate
         : aDate - bDate;
     });
@@ -25,13 +25,13 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
     if (filter === 'all') return true;
     if (filter === 'scheduled') {
       const status = String(item.status || '').toLowerCase();
-      return ['scheduled', 'queued'].includes(status) || item.isLocalDraft;
+      return ['scheduled', 'queued'].includes(status);
     }
     if (filter === 'published') {
       const status = String(item.status || '').toLowerCase();
       return ['sent', 'published'].includes(status);
     }
-    if (filter === 'drafts') return item.isLocalDraft || item.status === 'draft';
+    if (filter === 'drafts') return item.status === 'draft';
     return true;
   });
 
@@ -45,19 +45,19 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
       {!isConnected && (
         <div className="notice notice--warning" role="status">
           <Icon name="leaf" size={16} />
-          <div><strong>Local mode</strong><p>Your drafts are saved locally. Connect to load external posts.</p></div>
+          <div><strong>Local mode</strong><p>Your plans are saved on this computer. Scheduled reminders require you to open the platform and publish.</p></div>
         </div>
       )}
 
       <div className="filter-row" role="group" aria-label="Filter items">
         <button key="all" className={`filter-pill${filter === 'all' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
-        <button className={`filter-pill${filter === 'scheduled' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'scheduled'} onClick={() => setFilter('scheduled')}>Scheduled</button>
+        <button className={`filter-pill${filter === 'scheduled' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'scheduled'} onClick={() => setFilter('scheduled')}>Reminders</button>
         <button className={`filter-pill${filter === 'drafts' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'drafts'} onClick={() => setFilter('drafts')}>Drafts</button>
       </div>
 
       <section aria-label="Posts and drafts" className="calendar-list">
         {visibleItems.map((item) => {
-          const isDraft = item.isLocalDraft || item.status === 'draft';
+          const isDraft = item.status === 'draft';
           const channel = null; // No Buffer channels in local mode
           const status = isDraft ? 'Draft' : (item.status || 'Scheduled');
           return (

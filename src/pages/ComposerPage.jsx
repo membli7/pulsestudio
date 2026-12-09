@@ -33,7 +33,6 @@ export default function ComposerPage({
   const [mode, setMode] = useState(editingPost?.dueAt ? 'scheduled' : 'now');
   const [dueAt, setDueAt] = useState(toNairobiInput(editingPost?.dueAt));
   const [imageUrl, setImageUrl] = useState(editingPost?.imageUrl || initialImage || '');
-  const [dryRun, setDryRun] = useState(false);
   const [error, setError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,46 +64,10 @@ export default function ComposerPage({
 
   async function handlePublishNow() {
     setError('');
-    setStatusMessage('');
-    if (!text.trim() && !imageUrl.trim()) {
-      setError('Write some text or add an image before publishing.');
-      return;
-    }
-    if (isOverLimit) {
-      setError(`Text exceeds ${currentPlatformMeta.name}'s character limit of ${charLimit.toLocaleString()} characters.`);
-      return;
-    }
-
-    setBusy(true);
-    setStatusMessage(`Launching Playwright to publish to ${currentPlatformMeta.name}${dryRun ? ' (dry-run)' : ''}…`);
-
-    const payload = {
-      id: editingPost?.id,
-      title: text.trim().slice(0, 72),
-      text: text.trim(),
-      imageUrl: imageUrl.trim(),
-      platform,
-      handle: platform === 'instagram' ? selectedHandle : undefined,
-      dryRun,
-    };
-
-    try {
-      if (onPublishNow) {
-        const res = await onPublishNow(payload);
-        if (res && res.error) {
-          throw new Error(res.error);
-        }
-      } else {
-        await postsApi.publishNow(payload);
-      }
-      setStatusMessage(`Successfully published to ${currentPlatformMeta.name} via Playwright!`);
-      setBusy(false);
-      if (onCancel) setTimeout(onCancel, 1200);
-    } catch (err) {
-      setError(err.message || 'Playwright posting failed. Check your browser session or run a dry-run.');
-      setBusy(false);
-      setStatusMessage('');
-    }
+    if (!text.trim() && !imageUrl.trim()) { setError('Write a post or add an image first.'); return; }
+    window.open(currentPlatformMeta.composeUrl, '_blank', 'noopener,noreferrer');
+    try { await navigator.clipboard.writeText(text); setStatusMessage('Caption copied. Review the account, attach your media, and publish in the platform tab.'); }
+    catch { setStatusMessage('Platform opened. Copy your caption manually, attach your media, and publish there.'); }
   }
 
   async function submit(event) {
@@ -174,14 +137,9 @@ export default function ComposerPage({
     }
   }
 
-  async function triggerInteractiveLogin() {
-    try {
-      setStatusMessage(`Opening headed browser for ${currentPlatformMeta.name} login…`);
-      await postsApi.interactiveLogin(platform);
-      setStatusMessage(`Browser opened. Please complete login in the opened browser window.`);
-    } catch (err) {
-      setError(`Could not open browser login: ${err.message}`);
-    }
+  function triggerInteractiveLogin() {
+    window.open(currentPlatformMeta.composeUrl, '_blank', 'noopener,noreferrer');
+    setStatusMessage('Sign in directly on the platform. Your browser manages the session.');
   }
 
   async function generateAi(kind) {
@@ -234,9 +192,9 @@ export default function ComposerPage({
     <div className="page-stack">
       <section className="page-heading-row">
         <div>
-          <p className="eyebrow">Universal Social Publisher</p>
-          <h1 id="page-title" tabIndex="-1">{editingPost ? 'Edit your post' : 'Create & Publish with Playwright'}</h1>
-          <p className="page-subtitle">Publish immediately or schedule across all major social media platforms.</p>
+          <p className="eyebrow">Your next story</p>
+          <h1 id="page-title" tabIndex="-1">{editingPost ? 'Edit your post' : 'Create a post'}</h1>
+          <p className="page-subtitle">Prepare your caption, save a draft, or set a publishing reminder.</p>
         </div>
         <button className="button button--quiet" type="button" onClick={onCancel}>
           <Icon name="close" size={17} />Cancel
@@ -246,7 +204,7 @@ export default function ComposerPage({
       {statusMessage && (
         <div className="notice notice--info" role="status" style={{ borderLeft: '4px solid #3b82f6' }}>
           <Icon name="spark" size={18} />
-          <div><strong>Playwright Status</strong><p>{statusMessage}</p></div>
+          <div><strong>Ready for review</strong><p>{statusMessage}</p></div>
         </div>
       )}
 
@@ -269,7 +227,6 @@ export default function ComposerPage({
                   {Object.values(SUPPORTED_PLATFORMS).map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.charLimit} chars max)</option>
                   ))}
-                  <option value="all">★ All Platforms (Multi-post)</option>
                 </select>
               </div>
               <div className="field-control" style={{ display: 'flex', alignItems: 'flex-end' }}>
@@ -277,9 +234,9 @@ export default function ComposerPage({
                   type="button"
                   className="button button--quiet button--small"
                   onClick={platform === 'instagram' && onOpenConnectInstagram ? onOpenConnectInstagram : triggerInteractiveLogin}
-                  title="Opens Playwright browser to log into this platform and save your session cookies"
+                  title="Open this platform in your browser"
                 >
-                  <Icon name="link" size={15} /> {platform === 'instagram' ? 'Connect / Switch Handle' : 'Authenticate Session'}
+                  <Icon name="link" size={15} /> {platform === 'instagram' ? 'Connect / Switch Handle' : 'Open platform'}
                 </button>
               </div>
             </div>
@@ -305,7 +262,7 @@ export default function ComposerPage({
                   >
                     {instagramChannels.map((c) => (
                       <option key={c.id} value={c.handle}>
-                        {c.name || c.handle} (● Connected via Playwright)
+                        {c.name || c.handle} (browser shortcut)
                       </option>
                     ))}
                   </select>
@@ -389,13 +346,13 @@ export default function ComposerPage({
 
           {/* Publish timing options */}
           <fieldset className="field-group composer-options">
-            <legend>Publish Settings & Automation</legend>
+            <legend>Next step</legend>
             <div className="field-row">
               <div className="field-control">
-                <label htmlFor="publish-mode">Trigger Mode</label>
+                <label htmlFor="publish-mode">Action</label>
                 <select id="publish-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
-                  <option value="now">⚡ Publish immediately (Playwright)</option>
-                  <option value="scheduled">⏰ Schedule for later (Playwright Auto-Runner)</option>
+                  <option value="now">Copy caption and open platform</option>
+                  <option value="scheduled">Set a publishing reminder</option>
                   <option value="local">📝 Save as local draft</option>
                 </select>
               </div>
@@ -409,12 +366,6 @@ export default function ComposerPage({
               )}
             </div>
 
-            <div style={{ marginTop: '0.75rem' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-                <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
-                <span><strong>Simulate run (Dry-Run):</strong> Playwright will navigate and preview without clicking the final submit button.</span>
-              </label>
-            </div>
           </fieldset>
 
           <div className="composer-footer">
@@ -423,12 +374,12 @@ export default function ComposerPage({
             </button>
             <button className="button button--primary" type="submit" disabled={busy || isOverLimit}>
               <Icon name={busy ? 'clock' : mode === 'now' ? 'share' : 'arrow'} size={17} />
-              {busy ? 'Working…' : mode === 'now' ? `Publish to ${currentPlatformMeta.name} Now` : mode === 'scheduled' ? 'Schedule Post' : 'Save draft'}
+              {busy ? 'Working…' : mode === 'now' ? `Copy caption & open ${currentPlatformMeta.name}` : mode === 'scheduled' ? 'Save reminder' : 'Save draft'}
             </button>
           </div>
           <p className="privacy-note">
             <Icon name="check" size={15} />
-            Automated via Playwright. Sessions and profiles stored locally on this machine.
+            You review and publish in the platform tab. Reminders do not publish automatically.
           </p>
         </form>
 
@@ -440,7 +391,7 @@ export default function ComposerPage({
               </div>
               <div>
                 <strong>{currentPlatformMeta.name}</strong>
-                <span>{mode === 'now' ? 'Instant Playwright Post' : mode === 'scheduled' ? 'Scheduled Post' : 'Local Draft'}</span>
+                <span>{mode === 'now' ? 'Browser-assisted post' : mode === 'scheduled' ? 'Publishing reminder' : 'Local Draft'}</span>
               </div>
               <span className="badge badge--neutral">{platform.toUpperCase()}</span>
             </div>
@@ -451,7 +402,7 @@ export default function ComposerPage({
             )}
             <p className="preview-card__text">{text || 'Your post preview will appear here as you write.'}</p>
             <div className="preview-card__footer">
-              <span>{dryRun ? 'Dry-Run Preview' : 'Playwright Target'}</span>
+              <span>Platform preview</span>
               <span>{charLimit - text.length} left</span>
             </div>
           </div>

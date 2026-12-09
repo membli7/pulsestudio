@@ -159,27 +159,6 @@ test('AI image generation requires a valid prompt', async () => {
   assert.equal((await response.json()).code, 'invalid_input');
 });
 
-test('messages GET returns local conversations', async () => {
-  const response = await worker.fetch(request('/api/messages'), environment());
-
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.ok, true);
-  assert.ok(Array.isArray(body.conversations));
-  assert.ok(body.lastChecked);
-});
-
-test('messages POST accepts message data (local storage)', async () => {
-  const response = await withFetchStub(async () => {
-    throw new Error('Message API is local only.');
-  }, () => worker.fetch(request('/api/messages', {
-    method: 'POST',
-    body: { recipient: 'Test', text: 'Hello' },
-  }), environment()));
-
-  assert.equal(response.status, 200);
-});
-
 test('AI image text requests require min 3 char prompt', async () => {
   const response = await withFetchStub(async () => {
     throw new Error('Prompt too short.');

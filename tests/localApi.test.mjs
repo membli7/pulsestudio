@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { localApi } from '../src/localApi.js';
+import { getDb } from '../src/db.js';
+process.env.POPPY_TEST_MEMORY_DB = '1';
+
+async function call(path, method = 'GET', body, cookie, extra = {}) {
+  return localApi(new Request(`http://127.0.0.1:8787/api/${path}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...extra }, ...(body ? { body: JSON.stringify(body) } : {}) }));
+}
+test('authenticated workspace lifecycle, isolation, validation and session revocation', async () => {
+  assert.equal((await call('default/posts')).status, 401);
+  const first = await call('auth/register', 'POST', { email: 'one@example.test', password: 'a long test password' });
+  assert.equal(first.status, 200);
+  const firstCookie = first.headers.get('set-cookie').split(';')[0];
+  assert.match(first.headers.get('set-cookie'), /HttpOnly; SameSite=Lax/);
+  const user = (await first.json()).user;
+  const second = await call('auth/register', 'POST', { email: 'two@example.test', password: 'another long password' });
+  const secondCookie = second.headers.get('set-cookie').split(';')[0];
+  const created = await call('default/posts', 'POST', { text: 'Test caption', platform: 'x', status: 'draft' }, firstCookie);
+  assert.equal(created.status, 201);
+  const { post } = await created.json();
+  assert.ok(post.createdAt); assert.equal(post.text, 'Test caption');
+  assert.equal((await (await call('default/posts', 'GET', null, secondCookie)).json()).posts.length, 0);
+  assert.equal((await call(`${user.id}/posts`, 'GET', null, secondCookie)).status, 404);
+  assert.equal((await call(`default/posts/${post.id}`, 'PUT', { text: 'Edited', platform: 'whatsapp', status: 'scheduled', dueAt: new Date(Date.now()+3600000).toISOString() }, firstCookie)).status, 200);
+  const listed = (await (await call('default/posts', 'GET', null, firstCookie)).json()).posts;
+  assert.equal(listed.length, 1); assert.equal(listed[0].text, 'Edited'); assert.ok(listed[0].dueAt); assert.equal(listed[0].isLocalDraft, false);
+  assert.equal((await call('default/posts', 'POST', { text: 'Invalid schedule', status: 'scheduled', dueAt: 'invalid' }, firstCookie)).status, 400);
+  assert.equal((await call('default/posts/publish-now', 'POST', { text: 'No auto publishing' }, firstCookie)).status, 409);
+  assert.equal((await call('default/messages', 'POST', { text: 'No fake delivery' }, firstCookie)).status, 409);
+  assert.equal((await call('default/ideas', 'POST', { text: 'A real persisted idea' }, firstCookie)).status, 201);
+  assert.equal((await (await call('default/ideas', 'GET', null, firstCookie)).json()).ideas.length, 1);
+  assert.equal((await call('default/channels', 'POST', { platform: 'instagram', handle: '@test' }, firstCookie)).status, 201);
+  assert.equal((await call(`default/posts/${post.id}`, 'DELETE', null, firstCookie)).status, 200);
+  assert.equal((await (await call('default/posts', 'GET', null, firstCookie)).json()).posts.length, 0);
+  assert.equal((await call('auth/logout', 'POST', null, firstCookie)).status, 200);
+  assert.equal((await call('auth/me', 'GET', null, firstCookie)).status, 401);
+  assert.equal((await call('auth/login', 'POST', { email: 'one@example.test', password: 'wrong password long' })).status, 401);
+  assert.equal((await call('auth/login', 'POST', { email: 'one@example.test', password: 'a long test password' })).status, 200);
+});
+test('origin checks and path validation', async () => {
+  assert.equal((await call('auth/register', 'POST', { email: 'evil@example.test', password: 'long enough password' }, null, { Origin: 'https://attacker.example' })).status, 403);
+  assert.throws(() => getDb('../../escape'), /Invalid workspace/);
+  assert.equal((await call('auth/google/callback?state=invalid&code=fake')).status, 400);
+});
+
+test('Google code exchange is browser-bound, uses PKCE, and rejects replay', async () => {
+  const prior = { id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET, redirect: process.env.GOOGLE_REDIRECT_URI, fetch: globalThis.fetch };
+  process.env.GOOGLE_CLIENT_ID = 'test-client'; process.env.GOOGLE_CLIENT_SECRET = 'test-secret'; process.env.GOOGLE_REDIRECT_URI = 'http://127.0.0.1:8787/api/auth/google/callback';
+  try {
+    const start = await call('auth/google/start');
+    assert.equal(start.status, 302);
+    const target = new URL(start.headers.get('location'));
+    const state = target.searchParams.get('state');
+    const oauthCookie = start.headers.get('set-cookie').split(';')[0];
+    assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
+    assert.equal((await call(`auth/google/callback?state=${state}&code=fake`)).status, 400);
+    globalThis.fetch = async (url, options) => {
+      if (String(url).includes('/token')) {
+        assert.ok(options.body.get('code_verifier'));
+        assert.equal(options.body.get('redirect_uri'), process.env.GOOGLE_REDIRECT_URI);
+        return Response.json({ access_token: 'stub-token' });
+      }
+      assert.equal(options.headers.Authorization, 'Bearer stub-token');
+      return Response.json({ sub: 'google-test-subject', email: 'google@example.test', email_verified: true });
+    };
+    const signedIn = await call(`auth/google/callback?state=${state}&code=fake`, 'GET', null, oauthCookie);
+    assert.equal(signedIn.status, 302);
+    const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+    assert.equal((await (await call('auth/me', 'GET', null, cookie)).json()).user.email, 'google@example.test');
+    assert.equal((await call(`auth/google/callback?state=${state}&code=fake`, 'GET', null, oauthCookie)).status, 400);
+  } finally {
+    globalThis.fetch = prior.fetch;
+    for (const [key, value] of [['GOOGLE_CLIENT_ID', prior.id], ['GOOGLE_CLIENT_SECRET', prior.secret], ['GOOGLE_REDIRECT_URI', prior.redirect]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});

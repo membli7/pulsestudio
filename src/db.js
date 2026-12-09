@@ -45,6 +45,7 @@ const connections = new Map();
  * Creates the database file on first use and ensures the schema exists.
  */
 export function getDb(tenantId = 'default') {
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(tenantId)) throw new Error('Invalid workspace id');
   if (connections.has(tenantId)) return connections.get(tenantId);
 
   const inMemory = process.env.POPPY_TEST_MEMORY_DB === '1' && Boolean(process.env.NODE_TEST_CONTEXT);

@@ -90,13 +90,13 @@ export class PostingService {
             platform: plat,
             success: true,
             simulated: true,
-            publishedAt: new Date().toISOString(),
+            publishedAt: null,
           });
           continue;
         }
 
         const { chromium } = await import('playwright');
-        const targetHandle = post.handle || options.handle || '';
+        const targetHandle = post.handle || '';
         const sessionDir = SessionManager.getSessionDir(tenantId, plat, targetHandle);
 
         context = await chromium.launchPersistentContext(sessionDir, {
@@ -125,7 +125,7 @@ export class PostingService {
     }
 
     const overallSuccess = !hasFailure && results.length > 0;
-    const finalStatus = overallSuccess ? 'published' : 'failed';
+    const finalStatus = isSimulated ? 'simulated' : overallSuccess ? 'published' : 'failed';
 
     if (post.id) {
       try {
@@ -135,7 +135,7 @@ export class PostingService {
           finalStatus,
           finalStatus,
           lastError || null,
-          overallSuccess ? new Date().toISOString() : null,
+          overallSuccess && !isSimulated ? new Date().toISOString() : null,
           new Date().toISOString(),
           post.id
         );
@@ -150,7 +150,7 @@ export class PostingService {
       platforms: targetPlatforms,
       results,
       error: lastError,
-      publishedAt: overallSuccess ? new Date().toISOString() : null,
+      publishedAt: overallSuccess && !isSimulated ? new Date().toISOString() : null,
     };
   }
 }

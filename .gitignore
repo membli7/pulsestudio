@@ -2,3 +2,8 @@
 /data/
 node_modules/
 dist/
+
+.work/
+.wrangler/
+playwright-report/
+test-results/

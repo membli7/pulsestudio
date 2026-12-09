@@ -20,26 +20,26 @@ export default function AnalyticsPage({ posts = [], channels = [], localDrafts =
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">Local analytics</p><h1 id="page-title" tabIndex="-1">Post analytics</h1><p className="page-subtitle">Local draft metrics and engagement estimates.</p></div>
+        <div><p className="eyebrow">Local analytics</p><h1 id="page-title" tabIndex="-1">Post analytics</h1><p className="page-subtitle">Workspace totals only. Platform reach, reactions, and delivery are not synchronized.</p></div>
       </section>
 
       {!posts || posts.length === 0 ? (
         <div className="notice notice--warning" role="status">
           <Icon name="chart" size={18} />
-          <div><strong>No posts to analyze</strong><p>Create and save some posts to see analytics data.</p></div>
+          <div><strong>No posts to analyze</strong><p>Save a draft or reminder to see your workspace totals.</p></div>
         </div>
       ) : (
         <section className="metrics-grid" aria-label="Post metrics">
           <MetricCard
-            label="Published posts"
-            value={formatNumber(postCount)}
-            detail="Your saved posts"
+            label="Publication tracking"
+            value="Unavailable"
+            detail="Publish and check delivery on the platform"
             icon="calendar"
           />
           <MetricCard
             label="Local reactions"
             value={reactions === null ? '—' : formatNumber(reactions)}
-            detail={reactions === null ? 'Saved posts have no reaction counts' : 'Estimated from local drafts'}
+            detail={reactions === null ? 'Saved posts have no reaction counts' : 'Reported metric'}
             icon="spark"
             accent
           />

@@ -66,7 +66,7 @@ test('PostingService dry-run succeeds for all major social platforms', async () 
     });
 
     assert.equal(result.success, true, `DryRun should succeed for ${plat}`);
-    assert.equal(result.status, 'published');
+    assert.equal(result.status, 'simulated');
     assert.equal(result.results.length, 1);
     assert.equal(result.results[0].platform, plat);
   }
@@ -89,7 +89,7 @@ test('PostingService supports multi-platform publishing (all)', async () => {
   assert.equal(result.results.length, result.platforms.length);
 });
 
-test('PostScheduler finds and publishes due posts', async () => {
+test('Legacy scheduler simulations never claim actual delivery', async () => {
   const db = getDb('test-scheduler');
   db.prepare('DELETE FROM posts').run();
 
@@ -109,107 +109,13 @@ test('PostScheduler finds and publishes due posts', async () => {
   assert.equal(processed[0].success, true);
 
   const updated = db.prepare('SELECT * FROM posts WHERE id = ?').get('sched-post-1');
-  assert.equal(updated.status, 'published');
-  assert.ok(updated.published_at);
+  assert.equal(updated.status, 'simulated');
+  assert.equal(updated.published_at, null);
 });
 
-test('Worker API handles /api/posts/platforms and /api/posts/publish-now', async () => {
-  function makeReq(path, method = 'GET', body) {
-    return new Request(`http://127.0.0.1:8787${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: 'http://127.0.0.1:8787',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
-
-  // 1. Platforms route
-  const platRes = await worker.fetch(makeReq('/api/default/posts/platforms'), {});
-  assert.equal(platRes.status, 200);
-  const platData = await platRes.json();
-  assert.ok(Array.isArray(platData.platforms));
-  assert.ok(platData.platforms.length >= 7);
-
-  // 2. Publish-now route (with dryRun)
-  const pubRes = await worker.fetch(
-    makeReq('/api/default/posts/publish-now', 'POST', {
-      text: 'Instant Playwright Publish Test',
-      platform: 'x',
-      dryRun: true,
-    }),
-    {}
-  );
-  assert.equal(pubRes.status, 200);
-  const pubData = await pubRes.json();
-  assert.equal(pubData.ok, true);
-  assert.equal(pubData.result.status, 'published');
-  assert.equal(pubData.post.status, 'published');
+test('legacy worker cannot publish or create false social connections', async () => {
+ for (const path of ['/api/default/posts/publish-now','/api/default/channels/connect-instagram']) {
+  const result = await worker.fetch(new Request(`http://127.0.0.1:8787${path}`, {method:'POST', body:JSON.stringify({dryRun:true})}), {});
+  assert.equal(result.status,410);
+ }
 });
-
-test('SessionManager and Channels API connect and manage Instagram handles', async () => {
-  function makeReq(path, method = 'GET', body) {
-    return new Request(`http://127.0.0.1:8787${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: 'http://127.0.0.1:8787',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
-
-  // 1. Connect Instagram handle
-  const connectRes = await worker.fetch(
-    makeReq('/api/default/channels/connect-instagram', 'POST', {
-      handle: '@poppystudio_official',
-      simulation: true,
-    }),
-    {}
-  );
-  assert.equal(connectRes.status, 200);
-  const connectData = await connectRes.json();
-  assert.equal(connectData.ok, true);
-  assert.equal(connectData.channel.handle, '@poppystudio_official');
-  assert.equal(connectData.channel.service, 'instagram');
-  assert.equal(connectData.channel.status, 'connected');
-
-  // 2. List channels
-  const listRes = await worker.fetch(makeReq('/api/default/channels'), {});
-  assert.equal(listRes.status, 200);
-  const listData = await listRes.json();
-  assert.ok(Array.isArray(listData.channels));
-  const found = listData.channels.find((c) => c.handle === '@poppystudio_official');
-  assert.ok(found, 'Connected Instagram handle should be listed');
-
-  // 3. Verify session
-  process.env.PLAYWRIGHT_SIMULATION = 'true';
-  const verifyRes = await worker.fetch(
-    makeReq('/api/default/channels/verify-instagram', 'POST', {
-      handle: 'poppystudio_official',
-    }),
-    {}
-  );
-  delete process.env.PLAYWRIGHT_SIMULATION;
-  assert.equal(verifyRes.status, 200);
-  const verifyData = await verifyRes.json();
-  assert.equal(verifyData.ok, true);
-  assert.equal(verifyData.loggedIn, true);
-
-  // 4. Disconnect channel
-  const delRes = await worker.fetch(
-    makeReq(`/api/default/channels/${connectData.channel.id}`, 'DELETE'),
-    {}
-  );
-  assert.equal(delRes.status, 200);
-  const delData = await delRes.json();
-  assert.equal(delData.ok, true);
-
-  // 5. Verify disconnected
-  const listAfter = await worker.fetch(makeReq('/api/default/channels'), {});
-  const listAfterData = await listAfter.json();
-  const foundAfter = listAfterData.channels.find((c) => c.id === connectData.channel.id);
-  assert.equal(foundAfter, undefined, 'Channel should be removed after disconnect');
-});
-

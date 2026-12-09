@@ -1,14 +1,13 @@
 // Updated imports
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './components/Icon.jsx';
-import OverviewPage from './pages/OverviewPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import CalendarPage from './pages/CalendarPage.jsx';
 import ComposerPage from './pages/ComposerPage.jsx';
 import IdeasPage from './pages/IdeasPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
-import InboxPage from './pages/InboxPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import BrowserInbox from './pages/BrowserInbox.jsx';
 import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
 // Import server‑side APIs
 import { postsApi, ideasApi, channelsApi } from './lib/api.js';
@@ -33,7 +32,7 @@ function makeId(prefix) {
   return `${prefix}-${random || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
 }
 
-export default function App() {
+export default function App({ user, onLogout }) {
   const [activePage, setActivePage] = useState('dashboard');
   const [localDrafts, setLocalDrafts] = useState([]);
   const [channels, setChannels] = useState([]);
@@ -56,7 +55,7 @@ export default function App() {
     setChannels((prev) => [newChannel, ...prev.filter((c) => c.id !== newChannel.id)]);
     setNotice({
       type: 'success',
-      message: `Connected ${newChannel.name || newChannel.handle}! Playwright session is ready for posting.`,
+      message: `Added ${newChannel.name || newChannel.handle}. Open the platform to sign in and manage this account.`,
     });
   }
 
@@ -138,6 +137,7 @@ useEffect(() => {
         imageUrl: seed.imageUrl || '',
         channelId: seed.channelId || '',
         status: seed.status || 'draft',
+        dueAt: seed.dueAt, platform: seed.platform, createdAt: seed.createdAt,
         isLocalDraft: seed.isLocalDraft ?? true,
       };
       setEditingPost(editedPost);
@@ -151,32 +151,7 @@ useEffect(() => {
     setActivePage('compose');
   }
 
-  function saveLocalDraft(draft) {
-    const id = draft.id || makeId('local-draft');
-    const next = {
-      id,
-      title: draft.title || String(draft.text || '').slice(0, 72),
-      text: String(draft.text || '').trim(),
-      channelId: draft.channelId || '',
-      imageUrl: draft.imageUrl || '',
-      status: 'draft',
-      isLocalDraft: true,
-      createdAt: draft.createdAt || new Date().toISOString(),
-    };
-    const updated = draft.id
-      ? localDrafts.map((item) => item.id === draft.id ? next : item)
-      : [next, ...localDrafts];
-    const saved = writeLocalItems('poppy.localDrafts', updated);
-    if (!saved) {
-      setNotice({ type: 'error', message: 'This browser could not save local storage. Copy your draft text before closing the page.' });
-      return false;
-    }
-    setLocalDrafts(updated);
-    setEditingPost(null);
-    setNotice({ type: 'success', message: 'Draft saved locally.' });
-    setActivePage('calendar');
-    return true;
-  }
+  function saveLocalDraft(draft) { return submitPost({ ...draft, status: 'draft', dueAt: null }); }
 
   async function submitPost(input) {
     const id = input.id || makeId('post');
@@ -196,9 +171,11 @@ useEffect(() => {
 
     // Save to server SQLite so scheduler can monitor it
     try {
-      await postsApi.create(postRecord);
+      const result = input.id ? await postsApi.update(input.id, postRecord) : await postsApi.create(postRecord);
+      Object.assign(postRecord, result.post);
     } catch (e) {
-      console.warn('Failed to save to server SQLite, falling back to localStorage only:', e);
+      setNotice({ type: 'error', message: e.message });
+      return false;
     }
 
     const updated = input.id
@@ -210,51 +187,21 @@ useEffect(() => {
     setNotice({
       type: 'success',
       message: isScheduled
-        ? `Post scheduled for ${formatDate(input.dueAt)}! Playwright runner will publish automatically.`
+        ? `Post scheduled for ${formatDate(input.dueAt)}. Open Poppy to review and publish when due.`
         : 'Post saved to drafts.',
     });
     setActivePage('calendar');
     return true;
   }
 
-  async function publishNowWithPlaywright(input) {
-    try {
-      const res = await postsApi.publishNow(input);
-      if (res.ok) {
-        setNotice({
-          type: 'success',
-          message: `Successfully published to ${(input.platform || 'x').toUpperCase()} with Playwright!`,
-        });
-        const { posts } = await postsApi.list().catch(() => ({ posts: [] }));
-        if (posts && posts.length) setLocalDrafts(posts);
-        setActivePage('dashboard');
-        return { success: true };
-      } else {
-        throw new Error(res.error || 'Publishing failed');
-      }
-    } catch (err) {
-      setNotice({
-        type: 'error',
-        message: `Playwright publish failed: ${err.message}`,
-      });
-      throw err;
-    }
-  }
-
-  function submitLocalPost(input) {
-    return submitPost(input);
-  }
-
   async function createIdea(input) {
     if (!input.text?.trim()) return false;
-    const next = [{ id: makeId('local-idea'), title: input.title || 'Untitled idea', text: input.text, createdAt: new Date().toISOString() }, ...localIdeas];
-    if (!writeLocalItems('poppy.localIdeas', next)) {
-      setNotice({ type: 'error', message: 'This browser could not save the idea locally.' });
-      return false;
-    }
-    setLocalIdeas(next);
-    setNotice({ type: 'success', message: 'Idea saved locally.' });
-    return true;
+    try {
+      const { idea } = await ideasApi.create(input);
+      setLocalIdeas(current => [idea, ...current]);
+      setNotice({ type: 'success', message: 'Idea saved.' });
+      return true;
+    } catch (error) { setNotice({ type: 'error', message: error.message }); return false; }
   }
 
   function editPost(post) {
@@ -271,7 +218,7 @@ useEffect(() => {
     if (!window.confirm(confirmation)) return;
     if (local) {
       const updated = localDrafts.filter((item) => item.id !== post.id);
-      writeLocalItems('poppy.localDrafts', updated);
+      try { await postsApi.delete(post.id); } catch (error) { setNotice({ type: 'error', message: error.message }); return; }
       setLocalDrafts(updated);
       setNotice({ type: 'success', message: 'Item deleted locally.' });
     }
@@ -290,7 +237,7 @@ useEffect(() => {
   function renderPage() {
     switch (activePage) {
       case 'calendar':
-        return <CalendarPage posts={localDrafts} localDrafts={localDrafts} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isLocalMode={channels.length === 0} />;
+        return <CalendarPage posts={localDrafts} localDrafts={[]} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isConnected={channels.length > 0} />;
       case 'compose':
         return (
           <ComposerPage
@@ -303,19 +250,18 @@ useEffect(() => {
             onOpenEditor={() => setPage('editor')}
             onSubmitPost={submitPost}
             onSaveDraft={saveLocalDraft}
-            onPublishNow={publishNowWithPlaywright}
             onCancel={() => setPage('calendar')}
             onOpenConnectInstagram={() => setIsConnectModalOpen(true)}
           />
         );
       case 'editor':
-        return <PhotoEditorPage onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
+        return <PhotoEditorPage userId={user.id} onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
       case 'ideas':
         return <IdeasPage ideas={[]} localIdeas={localIdeas} isConnected={channels.length > 0} onCreateIdea={createIdea} onCompose={(seed) => startCompose(seed)} />;
       case 'analytics':
-        return <AnalyticsPage posts={localDrafts} channelCount={channels.length} aggregateMetrics={[]} metricsWarning="" onSync={() => {}} isSyncing={false} />;
+        return <AnalyticsPage localDrafts={localDrafts.filter(post => post.status === "draft")} posts={localDrafts} channelCount={channels.length} aggregateMetrics={[]} metricsWarning="" onSync={() => {}} isSyncing={false} />;
       case 'inbox':
-        return <InboxPage channels={channels} isConnected={channels.length > 0} />;
+        return <BrowserInbox channels={channels} />;
       case 'settings':
         return (
           <SettingsPage
@@ -333,7 +279,7 @@ useEffect(() => {
             channels={channels}
             posts={localDrafts}
             ideas={[]}
-            localDrafts={localDrafts}
+            localDrafts={localDrafts.filter(post => post.status === "draft")}
             localIdeas={localIdeas}
             aggregateMetrics={[]}
             isConnected={channels.length > 0}
@@ -348,7 +294,7 @@ useEffect(() => {
             onEditPost={editPost}
             isSyncing={false}
             metricsWarning=""
-            localDraftCount={localDrafts.length}
+            localDraftCount={localDrafts.filter(post => post.status === "draft").length}
           />
         );
     }
@@ -365,7 +311,7 @@ useEffect(() => {
         <nav className="sidebar__nav" aria-label="Primary navigation">
           {NAV_ITEMS.filter((item) => item.id !== 'compose').map((item) => (
             <button id={`nav-${item.id}`} key={item.id} type="button" className={`nav-item${activePage === item.id ? ' nav-item--active' : ''}`} aria-current={activePage === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>
-              <Icon name={item.icon} size={19} /><span>{item.label}</span>{item.id === 'inbox' && <span className="nav-beta nav-beta--active">Active</span>}
+              <Icon name={item.icon} size={19} /><span>{item.label}</span>{item.id === 'inbox' && <span className="nav-beta nav-beta--active">Manual</span>}
             </button>
           ))}
         </nav>
@@ -374,25 +320,25 @@ useEffect(() => {
             <span className="status-dot" aria-hidden="true" />
             <div><strong>Local mode</strong><small>Work saved on this device only</small></div>
           </div>
-          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>Poppy workspace</strong><small>Local on this computer</small></span></div>
+          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>{user.email}</strong><small>Local on this computer</small></span></div>
         </div>
       </aside>
 
       <div className="main-shell">
         <header className="topbar">
           <div className="topbar__context"><span className="topbar__breadcrumb">Poppy <span aria-hidden="true">/</span> Social Studio</span><span className="topbar__date">{today} · Africa/Nairobi</span></div>
-          <div className="topbar__actions">
+          <div className="topbar__actions"><button type="button" className="button button--quiet button--small" onClick={onLogout}>Sign out</button>
             {channels.length > 0 ? (
               <button
                 type="button"
                 className="button button--quiet button--small"
                 onClick={() => setIsConnectModalOpen(true)}
-                title="Instagram account connected via Playwright"
+                title="Browser-assisted account"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', border: '1px solid var(--border-color, #e2e8f0)' }}
               >
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#16a34a', display: 'inline-block' }} />
                 <strong>{channels[0].name || channels[0].handle}</strong>
-                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Instagram</span>
+                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Account</span>
               </button>
             ) : (
               <button
@@ -402,7 +348,7 @@ useEffect(() => {
                 style={{ color: '#e1306c', borderColor: '#e1306c', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
               >
                 <Icon name="image" size={15} />
-                <span>Connect Instagram</span>
+                <span>Add account</span>
               </button>
             )}
             <button className="icon-button" type="button" aria-label="Toggle theme" title="Toggle theme" aria-pressed={theme === 'dark'} onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
@@ -416,6 +362,7 @@ useEffect(() => {
       </div>
 
       <ConnectInstagramModal
+        key={String(isConnectModalOpen)}
         isOpen={isConnectModalOpen}
         onClose={() => setIsConnectModalOpen(false)}
         onConnected={handleChannelConnected}

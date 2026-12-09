@@ -5,7 +5,7 @@
   "type": "module",
   "description": "A local-first social media planning workspace without Buffer integration.",
   "scripts": {
-    "api": "node scripts/api-server.mjs",
+    "api": "node scripts/start-local-server.mjs",
     "web:dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "prestart": "npm run build",
