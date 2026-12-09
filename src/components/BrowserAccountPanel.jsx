@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { browserApi } from '../lib/api.js';
 
-export default function BrowserAccountPanel({ channel, text, imageUrl = '', postId, composer = false }) {
+export default function BrowserAccountPanel({ channel, text, imageUrl = '', postId, onSavedPost, composer = false }) {
   const [state, setState] = useState({ status: 'closed', message: 'Open a separate browser for this account.' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +33,7 @@ export default function BrowserAccountPanel({ channel, text, imageUrl = '', post
         ? await browserApi.status(channel.id)
         : await browserApi.action(channel.id, action, { text: caption, imageUrl, postId: savedPostId, jobId: state.job?.id, reviewId: state.review?.id, confirmed });
       setState(result);
-      if (result.job) { setSavedPostId(result.job.post_id); window.dispatchEvent(new Event('poppy:posts-changed')); }
+      if (result.job) { setSavedPostId(result.job.post_id); onSavedPost?.(result.job.post_id); if (action === 'status') setPreparedText(result.job.caption); window.dispatchEvent(new Event('poppy:posts-changed')); }
       setConfirmed(false);
       if (action === 'prepare') setPreparedText(caption);
     } catch (error) {
@@ -48,7 +48,7 @@ export default function BrowserAccountPanel({ channel, text, imageUrl = '', post
 
   const supportsPreparation = ['x', 'instagram'].includes(channel.platform);
   const expired = state.review && (!Number.isFinite(state.review.expiresAt) || now >= state.review.expiresAt);
-  const mustCheck = ['interrupted', 'submitted', 'submission_unknown', 'verified', 'check_required'].includes(state.status);
+  const mustCheck = ['submitting', 'interrupted', 'submitted', 'submission_unknown', 'verified', 'check_required'].includes(state.status);
   const canConfirm = state.status === 'prepared' && state.review && !expired && text === preparedText && (!state.job || imageUrl === state.job.image_url);
   return (
     <section className="browser-account" aria-label={`Browser for ${channel.handle}`}>

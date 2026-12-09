@@ -29,6 +29,7 @@ export default function ComposerPage({
   onOpenEditor,
   onOpenConnectInstagram,
 }) {
+  const [draftId, setDraftId] = useState(editingPost?.id);
   const [text, setText] = useState(editingPost?.text || initialText);
   const [platform, setPlatform] = useState(editingPost?.platform || editingPost?.channelId || 'x');
   const [browserChannelId, setBrowserChannelId] = useState('');
@@ -89,7 +90,7 @@ export default function ComposerPage({
     setBusy(true);
 
     const postData = {
-      id: editingPost?.id,
+      id: draftId,
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
@@ -123,7 +124,7 @@ export default function ComposerPage({
     }
     setBusy(true);
     const postData = {
-      id: editingPost?.id,
+      id: draftId,
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
@@ -289,7 +290,7 @@ export default function ComposerPage({
               <select id="browser-account" value={browserChannel?.id || ''} onChange={event => setBrowserChannelId(event.target.value)}>
                 {browserChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.handle}</option>)}
               </select>
-              <BrowserAccountPanel key={browserChannel.id} channel={browserChannel} text={text} imageUrl={imageUrl} postId={editingPost?.id} composer />
+              <BrowserAccountPanel key={browserChannel.id} channel={browserChannel} text={text} imageUrl={imageUrl} postId={draftId} onSavedPost={setDraftId} composer />
             </> : <p>Add an account in Settings to use an isolated browser profile. You can still save drafts below.</p>}
           </section>
 

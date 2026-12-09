@@ -35,12 +35,13 @@ export class PublishingJobs {
     this.transaction(db, () => {
       db.prepare('UPDATE publishing_jobs SET status=?, message=?, updated_at=? WHERE id=?').run(status, message, now, id);
       db.prepare('INSERT INTO publishing_events(job_id,status,message,created_at) VALUES(?,?,?,?)').run(id,status,message,now);
+      if (['verified','user_verified'].includes(status)) this.markPublished(db,this.get(db,id));
     });
     return this.get(db, id);
   }
 
   get(db, id) { return db.prepare('SELECT * FROM publishing_jobs WHERE id=?').get(id); }
-  list(db) { this.init(db); return db.prepare('SELECT * FROM publishing_jobs ORDER BY created_at DESC, rowid DESC LIMIT 200').all(); }
+  list(db) { this.init(db); return db.prepare("SELECT id,post_id,channel_id,account_label,platform,caption,status,attempts,message,created_at,updated_at,approved_at,(image_url != '') AS has_media FROM publishing_jobs ORDER BY created_at DESC, rowid DESC LIMIT 200").all(); }
   unresolved(db, channelId) {
     return db.prepare("SELECT * FROM publishing_jobs WHERE channel_id=? AND status IN ('submitting','submitted','submission_unknown') LIMIT 1").get(channelId);
   }
@@ -84,6 +85,8 @@ export class PublishingJobs {
     const job = this.get(db,input.jobId || '');
     if (!job || job.channel_id !== channel.id || job.status !== 'prepared' || input.confirmed !== true || input.reviewId !== job.review_id || job.expires_at <= Date.now()) throw fail('Approval is missing, expired, or already used. Prepare the post again.');
     if (input.text?.trim() !== job.caption || (input.imageUrl || '') !== job.image_url) throw fail('The caption or attachment changed. Prepare again.');
+    const draft = db.prepare('SELECT * FROM posts WHERE id=?').get(job.post_id);
+    if (!draft || draft.text !== job.caption || draft.image_url !== job.image_url || draft.channel_id !== job.channel_id || draft.platform !== job.platform) throw fail('The saved draft changed or was deleted. Prepare again.');
     if (this.unresolved(db,channel.id)) throw fail('Resolve the previous submission in Calendar first.');
     const now = new Date().toISOString();
     this.transaction(db, () => {
@@ -95,7 +98,6 @@ export class PublishingJobs {
       const result = await this.worker.confirm(userId,channel,job.review_id,true);
       const status = ['verified','submitted','submission_unknown'].includes(result.status) ? result.status : 'failed';
       const saved = this.transition(db,job.id,status,result.message || 'Inspect the platform for the result.');
-      if (status === 'verified') this.markPublished(db,saved);
       return { ...result, job: saved };
     } catch (error) {
       this.transition(db,job.id,'submission_unknown','Submission response was lost. Check the platform; this job will not be retried automatically.');
@@ -115,7 +117,6 @@ export class PublishingJobs {
     if (!job || !['submitted','submission_unknown'].includes(job.status)) throw fail('Only uncertain or unverified submissions can be resolved.');
     if (!['published','not_published'].includes(input.outcome) || typeof input.note !== 'string' || input.note.trim().length < 5 || input.note.length > 1000) throw fail('Choose an outcome and record what you checked on the platform.');
     const saved = this.transition(db,id,input.outcome === 'published' ? 'user_verified' : 'not_published',`User checked platform: ${input.note.trim()}`);
-    if (input.outcome === 'published') this.markPublished(db,saved);
     return saved;
   }
 }

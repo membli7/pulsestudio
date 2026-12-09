@@ -124,7 +124,13 @@ export async function localApi(request) {
       const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(browserAction[1]);
       if (!channel) return json({ error: 'Account not found.' }, 404);
       const action = browserAction[2];
-      if (action === 'status' && request.method === 'GET') return json(await browserWorkflow.status(user.id, channel));
+      if (action === 'status' && request.method === 'GET') {
+        const result = await browserWorkflow.status(user.id, channel);
+        const pending = publishingJobs.unresolved(workspace,channel.id);
+        if (pending) return json({ ...result, status: pending.status, message: pending.message, review: null, job: pending });
+        const job = result.review && workspace.prepare("SELECT * FROM publishing_jobs WHERE channel_id=? AND review_id=? AND status='prepared'").get(channel.id,result.review.id);
+        return json({ ...result, job: job || null });
+      }
       if (request.method !== 'POST' || action === 'status') return json({ error: 'Method not allowed.' }, 405);
       const body = await bodyOf(request);
       if (action === 'open') return json(await browserWorkflow.open(user.id, channel));
