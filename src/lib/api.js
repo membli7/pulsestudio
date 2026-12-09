@@ -109,3 +109,8 @@ export const aiApi = {
   },
   text: (input) => requestJson(`/api/${getTenantId()}/ai/text`, { method: 'POST', body: JSON.stringify(input) }),
 };
+
+export const browserApi = {
+  status: id => requestJson(`/api/default/channels/${encodeURIComponent(id)}/browser/status`),
+  action: (id, action, data = {}) => requestJson(`/api/default/channels/${encodeURIComponent(id)}/browser/${action}`, { method: 'POST', body: JSON.stringify(data) }),
+};

@@ -8,7 +8,24 @@ Use Node 24, then `npm install` and `npm start`. Open the localhost URL printed 
 
 `npm run api` starts the same server without rebuilding. For frontend development, run that server and `npm run web:dev` in separate terminals. Vite proxies API calls to port 8787, so keep that port available for development.
 
-The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and Playwright adapters are retained for reference, not used by the application. Cloudflare and Docker deployment are not supported by this local-only release.
+The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and older Playwright adapters are retained for reference. The active browser controller is `src/posting/browserWorkflow.js`. Cloudflare and Docker deployment are not supported by this local-only release.
+
+## Backend process architecture
+
+The backend now has two Node.js processes:
+
+- **API process** (`scripts/start-local-server.mjs` / `src/localApi.js`): authentication, authorization, SQLite storage, static assets, and the optional AI proxy.
+- **Browser worker** (`src/posting/browserWorker.js`): owns Playwright contexts, persistent account profiles, preparation, and one-time publishing approvals.
+
+`src/posting/browserWorkerClient.js` starts the worker on the first browser-open request and communicates over Node's private parent/child IPC channel. It opens no extra network port. The API resolves the authenticated account before dispatching commands. The worker gets a restricted environment, excluding Google, SMTP, and database credentials. This is process/crash isolation, not an OS security sandbox; both processes still run as your Windows user.
+
+No database or profile migration is required. The existing `data/` and `.work/browser-profiles/` paths remain unchanged. Start everything using the same `npm start` command.
+
+Commands have a 45-second deadline and a bounded pending-request count. Worker exits and timeouts fail pending requests without replaying them. Affected accounts show **interrupted** and approvals are discarded. Check the platform for any actual submission, then choose **Close browser** to acknowledge the interruption before reopening. The next explicit open starts a replacement worker; it never resumes a publish automatically. After a forced termination, a leftover browser window or profile lock may need to be closed manually.
+
+Normal server shutdown asks the worker to drain active work and close its browsers, with a bounded shutdown deadline. Loss of the parent IPC connection also triggers worker cleanup. Interruption notices live in API memory; restarting the entire API clears them, so always check the platform after an abrupt full-app restart before preparing a replacement post.
+
+Worker failure tests use disposable processes and synthetic data, and verify that login and draft saving continue after the browser worker exits.
 
 ## Sign in with Google
 
@@ -33,7 +50,25 @@ For the optional Chrome/Edge extension:
 
 The extension stores only selected platform names. It does not request host, password, cookie, scripting, or page-reading permissions. It opens ordinary tabs in the current browser profile. Use separate browser profiles for different accounts on the same platform. The extension is a standalone launcher; it does not synchronize the Poppy account list.
 
-Use your browser password manager or an established password vault. Poppy deliberately does not implement its own social-password vault. Browser sessions remain controlled by the browser and platform; removing a Poppy shortcut does not log the platform out.
+### Local account browsers and confirmed publishing
+
+1. Add an account in Settings, then choose **Open account browser**. If Chromium is missing, run `npx playwright install chromium` once.
+2. Sign in manually in that window. Each Poppy user/account has a separate persistent Chromium profile under `.work/browser-profiles/<user>/<account>/`.
+3. In New post, select the platform and account profile. Write your caption and click **Prepare caption in browser**.
+4. X supports text-caption preparation. For Instagram, manually choose Create, attach the photo/video, and advance to the caption screen before preparing. Attachments in Poppy are not automatically uploaded in this first adapter version.
+5. Review the actual signed-in account, caption, media, and audience in the browser. Tick the confirmation checkbox and choose **Confirm and submit once**.
+
+The preparation step never clicks Post/Share. Confirmation is single-use, expires after five minutes, and checks that the caption and page URL have not changed. Account labels are user-provided, not verified account identities; check the actual account in the browser. Changes to media or audience must also be reviewed there.
+
+A visible platform success message produces `verified`; a successful click without that signal produces `submitted`. A click that errors produces `submission_unknown`, because a timeout can occur after a post was submitted. Poppy never automatically retries either outcome. Check the platform before closing/reopening that browser for another post. Results are per open browser session, not a durable publication ledger; Calendar drafts are not automatically marked published.
+
+Login screens, recognized human-verification challenges, ambiguous controls, and unsupported layouts pause for manual attention. There is no CAPTCHA solving, stealth fingerprinting, proxy rotation, or verification bypass. Adapter selectors currently target English interfaces and are tested against synthetic layouts; live platform UI changes may require updating them.
+
+All listed platforms can open in dedicated profiles, but only X and Instagram have caption/confirmed-submit adapters in this version. Messages remain manual in the platform; there is no automated DM sending or inbox synchronization. Scheduling remains a reminder workflow, never unattended publishing.
+
+**Close browser** closes the window and keeps its sign-in. Sign out of Poppy closes the current user's managed browsers; an in-progress action must finish first. Removing an account closes its browser but preserves profile files. The ordinary Open platform link and extension use your default browser, not these managed profiles.
+
+Profile files contain sensitive session material. They are not a custom encrypted vault and must be protected by your OS account and disk security. Use an established password manager; Poppy does not accept social passwords in its own forms.
 
 ## Storage and reminders
 
@@ -61,6 +96,7 @@ The optional AI tools still call Pollinations and send their prompts externally.
 
 - `npm test`: unit/API tests, including password login/logout, workspace isolation, CRUD, date validation, origin rejection, and a mocked Google code exchange/replay test.
 - `npm run build`: production React build.
+- `node --test tests/browser-workflow.mjs`: real Chromium on intercepted synthetic pages; checks profile isolation/persistence, challenge pauses, changed-caption rejection, expiration, single-use confirmation, and verified versus unverified submission. No live social requests are made.
 - `node --test tests/browser-smoke.mjs`: headless browser workflow against a disposable in-memory server; requires an installed Playwright Chromium browser.
 
-Live Google sign-in requires your OAuth setup and has not been verified against a real Google account. Live social publishing/messaging, cloud computers, account-cookie vaults, external analytics, and extension-store distribution are not implemented or claimed.
+Live Google sign-in requires your OAuth setup and has not been verified against a real Google account. Live social publishing has not been tested against real accounts. Automated messaging, cloud computers, encrypted profile vaults, external analytics, and extension-store distribution are not implemented.

@@ -1,6 +1,7 @@
 import { randomBytes, createHash, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getDb } from './db.js';
+import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
 
 const scrypt = promisify(scryptCallback);
@@ -98,6 +99,7 @@ export async function localApi(request) {
     const sessionToken = cookies(request).poppy_session || '';
     const user = db.prepare('SELECT accounts.* FROM accounts JOIN login_sessions ON accounts.id = login_sessions.account_id WHERE token = ? AND expires > ?').get(hash(sessionToken), Date.now());
     if (p === '/api/auth/logout' && request.method === 'POST') {
+      if (user) await browserWorkflow.closeUser(user.id);
       db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
       return json({ ok: true }, 200, { 'Set-Cookie': cookie('', 0) });
     }
@@ -108,6 +110,19 @@ export async function localApi(request) {
     if (!match || match[1] !== 'default' && match[1] !== user.id) return json({ error: 'Workspace not found.' }, 404);
     const [, , resource, id = ''] = match;
     const workspace = getDb(user.id);
+    const browserAction = resource === 'channels' && id.match(/^([a-zA-Z0-9_-]+)\/browser\/(open|status|prepare|confirm|close)$/);
+    if (browserAction) {
+      const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(browserAction[1]);
+      if (!channel) return json({ error: 'Account not found.' }, 404);
+      const action = browserAction[2];
+      if (action === 'status' && request.method === 'GET') return json(await browserWorkflow.status(user.id, channel));
+      if (request.method !== 'POST' || action === 'status') return json({ error: 'Method not allowed.' }, 405);
+      const body = await bodyOf(request);
+      if (action === 'open') return json(await browserWorkflow.open(user.id, channel));
+      if (action === 'close') return json(await browserWorkflow.close(user.id, channel));
+      if (action === 'prepare') return json(await browserWorkflow.prepare(user.id, channel, body.text));
+      return json(await browserWorkflow.confirm(user.id, channel, body.reviewId, body.confirmed));
+    }
     if (resource === 'ai') {
       // Existing optional AI proxy retains validation; no social credentials are shared.
       const { default: worker } = await import('../worker/index.js');
@@ -126,6 +141,10 @@ export async function localApi(request) {
       return json({ [resource]: rows.map(normalize) });
     }
     if (request.method === 'DELETE' && /^[a-zA-Z0-9_-]+$/.test(id)) {
+      if (resource === 'channels') {
+        const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(id);
+        if (channel) await browserWorkflow.close(user.id, channel);
+      }
       const result = workspace.prepare(`DELETE FROM ${resource} WHERE id = ?`).run(id);
       return result.changes ? json({ ok: true }) : json({ error: 'Item not found.' }, 404);
     }

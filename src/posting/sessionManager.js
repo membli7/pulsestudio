@@ -64,7 +64,6 @@ export class SessionManager {
     const context = await chromium.launchPersistentContext(sessionDir, {
       headless: false,
       viewport: { width: 1280, height: 850 },
-      args: ['--disable-blink-features=AutomationControlled'],
     });
 
     const page = context.pages()[0] || (await context.newPage());
@@ -126,7 +125,6 @@ export class SessionManager {
     const context = await chromium.launchPersistentContext(sessionDir, {
       headless: false,
       viewport: { width: 1280, height: 800 },
-      args: ['--disable-blink-features=AutomationControlled'],
     });
 
     const page = context.pages()[0] || (await context.newPage());

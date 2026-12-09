@@ -102,7 +102,6 @@ export class PostingService {
         context = await chromium.launchPersistentContext(sessionDir, {
           headless,
           viewport: { width: 1280, height: 800 },
-          args: ['--disable-blink-features=AutomationControlled'],
         });
 
         page = context.pages()[0] || (await context.newPage());

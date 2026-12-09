@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/index.js';
+import { browserWorkflow } from '../src/posting/browserWorkerClient.js';
 import { localApi } from '../src/localApi.js';
 try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
@@ -180,3 +181,10 @@ server.on('clientError', (_error, socket) => {
   socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
 });
 server.listen(port, host);
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, async () => {
+    server.close();
+    await browserWorkflow.shutdown();
+    process.exit(0);
+  });
+}

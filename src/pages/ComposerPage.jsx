@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import BrowserAccountPanel from '../components/BrowserAccountPanel.jsx';
 import Icon from '../components/Icon.jsx';
 import { nowPlusOneDayNairobiInput, localDateTimeToNairobiIso, platformLabel } from '../lib/format.js';
 import { aiApi, postsApi } from '../lib/api.js';
@@ -30,6 +31,9 @@ export default function ComposerPage({
 }) {
   const [text, setText] = useState(editingPost?.text || initialText);
   const [platform, setPlatform] = useState(editingPost?.platform || editingPost?.channelId || 'x');
+  const [browserChannelId, setBrowserChannelId] = useState('');
+  const browserChannels = channels.filter(channel => channel.platform === platform);
+  const browserChannel = browserChannels.find(channel => channel.id === browserChannelId) || browserChannels[0];
   const [mode, setMode] = useState(editingPost?.dueAt ? 'scheduled' : 'now');
   const [dueAt, setDueAt] = useState(toNairobiInput(editingPost?.dueAt));
   const [imageUrl, setImageUrl] = useState(editingPost?.imageUrl || initialImage || '');
@@ -277,6 +281,17 @@ export default function ComposerPage({
               </div>
             )}
           </fieldset>
+
+          <section className="field-group">
+            <h2>Local browser workflow</h2>
+            {browserChannels.length ? <>
+              <label htmlFor="browser-account">Account profile</label>
+              <select id="browser-account" value={browserChannel?.id || ''} onChange={event => setBrowserChannelId(event.target.value)}>
+                {browserChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.handle}</option>)}
+              </select>
+              <BrowserAccountPanel key={browserChannel.id} channel={browserChannel} text={text} composer />
+            </> : <p>Add an account in Settings to use an isolated browser profile. You can still save drafts below.</p>}
+          </section>
 
           {/* AI Assist block */}
           <div className="ai-assist">

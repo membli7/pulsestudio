@@ -30,7 +30,13 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   assert.equal((await call('default/messages', 'POST', { text: 'No fake delivery' }, firstCookie)).status, 409);
   assert.equal((await call('default/ideas', 'POST', { text: 'A real persisted idea' }, firstCookie)).status, 201);
   assert.equal((await (await call('default/ideas', 'GET', null, firstCookie)).json()).ideas.length, 1);
-  assert.equal((await call('default/channels', 'POST', { platform: 'instagram', handle: '@test' }, firstCookie)).status, 201);
+  const channelResponse = await call('default/channels', 'POST', { platform: 'instagram', handle: '@test' }, firstCookie);
+  assert.equal(channelResponse.status, 201);
+  const { channel } = await channelResponse.json();
+  assert.equal((await (await call(`default/channels/${channel.id}/browser/status`, 'GET', null, firstCookie)).json()).status, 'closed');
+  assert.equal((await call(`default/channels/${channel.id}/browser/open`, 'POST', {}, secondCookie)).status, 404);
+  assert.equal((await call(`default/channels/${channel.id}/browser/confirm`, 'POST', { confirmed: true, reviewId: 'invented' }, firstCookie)).status, 409);
+  assert.equal((await call(`default/channels/${channel.id}/browser/prepare`, 'GET', null, firstCookie)).status, 405);
   assert.equal((await call(`default/posts/${post.id}`, 'DELETE', null, firstCookie)).status, 200);
   assert.equal((await (await call('default/posts', 'GET', null, firstCookie)).json()).posts.length, 0);
   assert.equal((await call('auth/logout', 'POST', null, firstCookie)).status, 200);
