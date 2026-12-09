@@ -7,6 +7,9 @@ import { postScheduler } from '../src/posting/scheduler.js';
 import { getDb } from '../src/db.js';
 import worker from '../worker/index.js';
 
+// Each tenant gets a private in-memory database for this test process.
+process.env.POPPY_TEST_MEMORY_DB = '1';
+
 test('supported platforms registry includes all requested social platforms', () => {
   const expected = ['x', 'linkedin', 'facebook', 'instagram', 'threads', 'youtube', 'fed'];
   for (const plat of expected) {

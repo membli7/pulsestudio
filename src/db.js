@@ -36,7 +36,7 @@ try {
 // Resolve the project root directory
 const projectRoot = path.resolve(fileURLToPath(import.meta.url), '../../');
 const dataDir = path.resolve(projectRoot, 'data');
-mkdirSync(dataDir, { recursive: true });
+
 
 const connections = new Map();
 
@@ -47,7 +47,9 @@ const connections = new Map();
 export function getDb(tenantId = 'default') {
   if (connections.has(tenantId)) return connections.get(tenantId);
 
-  const dbPath = path.join(dataDir, `${tenantId}.sqlite`);
+  const inMemory = process.env.POPPY_TEST_MEMORY_DB === '1' && Boolean(process.env.NODE_TEST_CONTEXT);
+  if (!inMemory) mkdirSync(dataDir, { recursive: true });
+  const dbPath = inMemory ? ':memory:' : path.join(dataDir, `${tenantId}.sqlite`);
   const db = new DatabaseDriver(dbPath);
   db.pragma('journal_mode = WAL');
 
