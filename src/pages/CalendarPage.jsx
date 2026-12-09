@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import PublishingHistory from '../components/PublishingHistory.jsx';
 import Icon from '../components/Icon.jsx';
-import { formatDate, platformLabel } from '../lib/format.js';
+import { formatDate, postStatus } from '../lib/format.js';
 
 function compactText(text, limit = 120) {
   const value = String(text || '').trim();
@@ -39,7 +39,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">Your publishing schedule</p><h1 id="page-title" tabIndex="-1">Calendar & drafts</h1><p className="page-subtitle">See your scheduled posts and drafts saved locally in Poppy.</p></div>
+        <div><p className="eyebrow">Your publishing schedule</p><h1 id="page-title" tabIndex="-1">Calendar & drafts</h1><p className="page-subtitle">Plan reminders, continue drafts, and review published posts. Times shown in Nairobi (EAT).</p></div>
         <button className="button button--primary" type="button" onClick={onCompose}><Icon name="plus" size={18} />New post</button>
       </section>
 
@@ -50,18 +50,19 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
         </div>
       )}
 
-      <PublishingHistory />
       <div className="filter-row" role="group" aria-label="Filter items">
         <button key="all" className={`filter-pill${filter === 'all' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
         <button className={`filter-pill${filter === 'scheduled' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'scheduled'} onClick={() => setFilter('scheduled')}>Reminders</button>
         <button className={`filter-pill${filter === 'drafts' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'drafts'} onClick={() => setFilter('drafts')}>Drafts</button>
+        <button className={`filter-pill${filter === 'published' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'published'} onClick={() => setFilter('published')}>Published</button>
       </div>
 
       <section aria-label="Posts and drafts" className="calendar-list">
         {visibleItems.map((item) => {
           const isDraft = item.status === 'draft';
-          const channel = null; // No Buffer channels in local mode
-          const status = isDraft ? 'Draft' : (item.status || 'Scheduled');
+          const isReminder = ['scheduled', 'queued'].includes(String(item.status).toLowerCase());
+          const overdue = isReminder && new Date(item.dueAt).getTime() < Date.now();
+          const status = overdue ? 'Reminder overdue' : isReminder ? 'Reminder' : postStatus(item);
           return (
             <article className={`schedule-card${isDraft ? ' schedule-card--local' : ''}`} key={item.id}>
               <div className="schedule-card__time">
@@ -75,7 +76,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
                   <span>{isDraft ? 'Local draft' : 'Post'}</span>
                 </div>
                 <p>{compactText(item.text || item.title)}</p>
-                {!isDraft && item.imageUrl && (
+                {item.imageUrl && (
                   <span className="schedule-card__image-badge">
                     <Icon name="image" size={12} /> Image attached
                   </span>
@@ -99,12 +100,15 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
               <p>
                 {filter === 'drafts'
                   ? 'No local drafts saved yet. Create a post to save a draft.'
-                  : 'No items in this view. Create a new post or save a draft.'}
+                  : filter === 'published'
+                    ? 'Confirmed published posts will appear here after you complete the publishing review.'
+                    : 'No items in this view. Create a new post or save a draft.'}
               </p>
             </div>
           </div>
         )}
       </section>
+      <PublishingHistory />
     </div>
   );
 }
