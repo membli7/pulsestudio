@@ -6,7 +6,7 @@ function responseError(payload, status) {
   return error;
 }
 
-async function requestJson(path, options = {}) {
+export async function requestJson(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   let response;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import BatchPost from '../components/BatchPost.jsx';
 import BrowserAccountPanel from '../components/BrowserAccountPanel.jsx';
 import Icon from '../components/Icon.jsx';
 import { nowPlusOneDayNairobiInput, localDateTimeToNairobiIso, platformLabel } from '../lib/format.js';
@@ -360,6 +361,7 @@ export default function ComposerPage({
             <div className="input-with-icon"><Icon name="link" size={18} /><input id="image-url" name="imageUrl" type="text" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://your-image-url.jpg or data:image/..." /></div>
           </div>
 
+          <BatchPost text={text} imageUrl={imageUrl} platform={platform} onCancel={onCancel} />
           {/* Publish timing options */}
           <fieldset className="field-group composer-options">
             <legend>Next step</legend>
@@ -369,7 +371,7 @@ export default function ComposerPage({
                 <select id="publish-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
                   <option value="now">Copy caption and open platform</option>
                   <option value="scheduled">Set a publishing reminder</option>
-                  <option value="local">📝 Save as local draft</option>
+                  <option value="local">Save as local draft</option>
                 </select>
               </div>
 

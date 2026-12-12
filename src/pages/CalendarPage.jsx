@@ -7,7 +7,7 @@ function compactText(text, limit = 120) {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 }
 
-export default function CalendarPage({ posts = [], localDrafts = [], isConnected, onCompose, onConnect, onEdit, onDelete }) {
+export default function CalendarPage({ alarmsReady, posts = [], localDrafts = [], isConnected, onCompose, onConnect, onEdit, onDelete }) {
   const [filter, setFilter] = useState('all');
   const allItems = [...posts, ...localDrafts];
 
@@ -15,7 +15,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
     return [...allItems].sort((a, b) => {
       const aDate = new Date(a.dueAt || a.createdAt || 0).getTime();
       const bDate = new Date(b.dueAt || b.createdAt || 0).getTime();
-      return filter === 'published' || filter === 'scheduled'
+      return filter === 'published'
         ? bDate - aDate
         : aDate - bDate;
     });
@@ -25,7 +25,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
     if (filter === 'all') return true;
     if (filter === 'scheduled') {
       const status = String(item.status || '').toLowerCase();
-      return ['buffer', 'scheduled', 'queued'].includes(status) || item.isLocalDraft;
+      return ['buffer', 'scheduled', 'queued'].includes(status);
     }
     if (filter === 'published') {
       const status = String(item.status || '').toLowerCase();
@@ -42,6 +42,9 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
         <button className="button button--primary" type="button" onClick={onCompose}><Icon name="plus" size={18} />New post</button>
       </section>
 
+      {alarmsReady !== null && <p role="status">{alarmsReady
+        ? 'Reminder times synced to the browser companion. Allow browser notifications for alerts.'
+        : 'Calendar reminders only. Load the companion at 127.0.0.1:8787 and reload to enable browser alerts.'}</p>}
       {!isConnected && (
         <div className="notice notice--warning" role="status">
           <Icon name="leaf" size={16} />
@@ -70,7 +73,7 @@ export default function CalendarPage({ posts = [], localDrafts = [], isConnected
               <div className="schedule-card__content">
                 <div className="schedule-card__meta">
                   <span className={`badge ${isDraft ? 'badge--neutral' : 'badge--scheduled'}`}>{status}</span>
-                  <span>{isDraft ? 'Local draft' : 'Post'}</span>
+                  <span>{platformLabel(item.platform)}</span>
                 </div>
                 <p>{compactText(item.text || item.title)}</p>
                 {!isDraft && item.imageUrl && (

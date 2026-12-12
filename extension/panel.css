@@ -1,0 +1,10 @@
+body { margin: 18px; background: #f3f7f3; color: #19382f; font: 15px/1.5 system-ui; overflow-wrap: anywhere; }
+header { display:flex; justify-content:space-between; align-items:center; }
+strong, h1 { font-size: 22px; }
+h2 { font-size: 15px; margin: 0; }
+p { white-space: pre-wrap; }
+a { color: #155b43; }
+article, section { padding: 16px; border-radius: 16px; background: white; margin: 12px 0; }
+textarea { box-sizing: border-box; width:100%; padding:10px; font:inherit; border:1px solid #aac4b8; border-radius: 10px; }
+button { background: #155b43; color:white; padding:10px; border: none; border-radius: 10px; margin:6px 6px 0 0; cursor:pointer; }
+button + button { background:#e1eee7; color:#19382f; }

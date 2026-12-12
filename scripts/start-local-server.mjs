@@ -12,6 +12,7 @@ const distRoot = path.resolve(projectRoot, 'dist');
 const defaultPort = 8787;
 const bodyLimit = 8_000_000;
 const mimeTypes = new Map([
+  ['.webmanifest', 'application/manifest+json'],
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
   ['.ico', 'image/x-icon'],

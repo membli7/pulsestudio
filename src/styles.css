@@ -1,3 +1,15 @@
+.poppy-tools {
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 18px;
+  background: var(--color-surface-2);
+}
+.poppy-tools summary { font-weight: 650; cursor: pointer; }
+.poppy-tools > * + * { margin-top: 16px; }
+.poppy-tools .action-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.poppy-tools input[type=checkbox] { width: auto; accent-color: var(--color-accent); }
+.poppy-tools p { overflow-wrap: anywhere; }
+.poppy-tools textarea { width: 100%; }
 :root {
   color-scheme: light;
   --color-bg: oklch(0.972 0.009 158);

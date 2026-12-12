@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Poppy reply queue</title>
+<link rel="stylesheet" href="panel.css"></head><body>
+<header><strong>Poppy</strong><a href="http://127.0.0.1:8787/" target="_blank" rel="noopener">Open studio</a></header>
+<p id="feedback" role="status"></p>
+<section id="caption" hidden><h2>Current caption</h2><p></p>
+<button id="copy">Copy caption</button><button id="clear">Clear</button></section>
+<h1>Reply queue</h1>
+<p>Select a message on a social site, then right-click to add it here. This queue belongs to this browser profile and clears when the browser session ends.</p>
+<div id="queue"></div>
+<template><article><h2></h2><p></p><textarea rows="4" aria-label="Draft reply" placeholder="Write a reply"></textarea>
+<button class="reply">Copy &amp; open conversation</button><button class="remove">Remove</button></article></template>
+<script src="panel.js"></script></body></html>

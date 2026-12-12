@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "Poppy Social Studio",
+  "short_name": "Poppy",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f7f3",
+  "theme_color": "#155b43",
+  "icons": [
+    { "src": "/poppy-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/poppy-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

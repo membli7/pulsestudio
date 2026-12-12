@@ -1,5 +1,6 @@
 // Updated imports
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { companion } from './lib/companion.js';
 import Icon from './components/Icon.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import CalendarPage from './pages/CalendarPage.jsx';
@@ -34,12 +35,25 @@ function makeId(prefix) {
 
 export default function App({ user, onLogout }) {
   useEffect(() => {
-    const reload = () => postsApi.list().then(result => setLocalDrafts(result.posts || [])).catch(() => {});
+    const reload = () => postsApi.list().then(result => setLocalDrafts(result.posts || [])).catch(() => {
+      setNotice({ type: 'error', message: 'Could not refresh the calendar. Reload to synchronize reminders.' });
+    });
     window.addEventListener('poppy:posts-changed', reload);
     return () => window.removeEventListener('poppy:posts-changed', reload);
   }, []);
-  const [activePage, setActivePage] = useState('dashboard');
+  const [activePage, setActivePage] = useState(location.hash === '#calendar' ? 'calendar' : 'dashboard');
   const [localDrafts, setLocalDrafts] = useState([]);
+  const [alarmsReady, setAlarmsReady] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!loaded) return;
+    const times = localDrafts.filter(post => post.status === 'scheduled').map(post => Date.parse(post.dueAt));
+    let active = true;
+    companion('schedule', { owner: user.id, times })
+      .then(() => { if (active) setAlarmsReady(true); })
+      .catch(() => { if (active) setAlarmsReady(false); });
+    return () => { active = false; };
+  }, [loaded, localDrafts, user.id]);
   const [channels, setChannels] = useState([]);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
 
@@ -81,6 +95,7 @@ useEffect(() => {
     try {
       const { posts } = await postsApi.list();
       setLocalDrafts(posts || []);
+      setLoaded(true);
     } catch (e) {
       console.error('Failed to load posts', e);
       setNotice({ type: 'error', message: 'Could not load posts.' });
@@ -242,7 +257,7 @@ useEffect(() => {
   function renderPage() {
     switch (activePage) {
       case 'calendar':
-        return <CalendarPage posts={localDrafts} localDrafts={[]} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isConnected={channels.length > 0} />;
+        return <CalendarPage alarmsReady={alarmsReady} posts={localDrafts} localDrafts={[]} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isConnected={channels.length > 0} />;
       case 'compose':
         return (
           <ComposerPage

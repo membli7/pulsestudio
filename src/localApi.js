@@ -113,6 +113,50 @@ export async function localApi(request) {
     const [, , resource, id = ''] = match;
     const workspace = getDb(user.id);
     publishingJobs.init(workspace);
+    if (resource === 'posts' && id === 'batch' && request.method === 'POST') {
+      const { platforms, dates, text: caption, imageUrl = '', batchId } = await bodyOf(request);
+      const valid = Array.isArray(platforms) && platforms.length > 0 && platforms.length <= Object.keys(SUPPORTED_PLATFORMS).length &&
+        new Set(platforms).size === platforms.length &&
+        platforms.every(key => typeof key === 'string' && Object.hasOwn(SUPPORTED_PLATFORMS, key));
+      if (!valid || typeof caption !== 'string' || !caption.trim() || caption.length > 10000 ||
+          platforms.some(key => caption.length > SUPPORTED_PLATFORMS[key].charLimit)) {
+        return json({ error: 'Check destinations and caption length.' }, 400);
+      }
+      if (typeof imageUrl !== 'string' || imageUrl.length > 6000000 ||
+          (imageUrl && !/^https:\/\/|^data:image\/(png|jpe?g|webp);base64,/i.test(imageUrl))) {
+        return json({ error: 'Choose a supported image.' }, 400);
+      }
+      if (!Array.isArray(dates) || !dates.length || dates.length > 7 ||
+          dates.some(date => typeof date !== 'string' || !(Date.parse(date) > Date.now())) ||
+          new Set(dates.map(Date.parse)).size !== dates.length || typeof batchId !== 'string' || !/^[a-f0-9-]{36}$/.test(batchId)) {
+        return json({ error: 'Choose up to seven distinct future times.' }, 400);
+      }
+      const now = new Date().toISOString();
+      const insert = workspace.prepare(`INSERT INTO posts
+        (id,user_id,title,text,image_url,channel_id,platform,status,due_at,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,'scheduled',?,?,?)`);
+      workspace.exec('BEGIN IMMEDIATE');
+      try {
+        workspace.exec('CREATE TABLE IF NOT EXISTS batches (id TEXT PRIMARY KEY, digest TEXT NOT NULL)');
+        const digest = hash(JSON.stringify([platforms, dates, caption, imageUrl]));
+        const prior = workspace.prepare('SELECT digest FROM batches WHERE id=?').get(batchId);
+        if (!prior) {
+          workspace.prepare('INSERT INTO batches VALUES (?,?)').run(batchId, digest);
+          for (const platform of platforms) {
+            for (const date of dates) {
+              insert.run('post-' + token(), user.id, caption.slice(0,72), caption, imageUrl,
+                platform, platform, new Date(date).toISOString(), now, now);
+            }
+          }
+        }
+        workspace.exec('COMMIT');
+        if (prior && prior.digest !== digest) return json({ error: 'This batch already exists. Start a new post.' }, 409);
+        return json({ count: dates.length * platforms.length });
+      } catch (error) {
+        workspace.exec('ROLLBACK');
+        throw error;
+      }
+    }
     if (resource === 'jobs') {
       if (!id && request.method === 'GET') return json({ jobs: publishingJobs.list(workspace) });
       const resolve = id.match(/^([a-zA-Z0-9-]+)\/resolve$/);
@@ -172,7 +216,7 @@ export async function localApi(request) {
       if (!content && !image) return json({ error: 'Write a post or add an image.' }, 400);
       if (image && !/^https:\/\/|^data:image\/(png|jpeg|webp);base64,/i.test(image)) return json({ error: 'Use an HTTPS image URL or a saved photo.' }, 400);
       const platform = body.platform || 'x';
-      if (!SUPPORTED_PLATFORMS[platform]) return json({ error: 'Choose a supported platform.' }, 400);
+      if (!Object.hasOwn(SUPPORTED_PLATFORMS, platform)) return json({ error: 'Choose a supported platform.' }, 400);
       const status = body.status || 'draft';
       if (!['draft','scheduled'].includes(status)) return json({ error: 'Choose draft or scheduled reminder.' }, 400);
       const due = status === 'scheduled' ? new Date(body.dueAt).getTime() : null;
@@ -182,7 +226,7 @@ export async function localApi(request) {
       if (!text(body.text)) return json({ error: 'Write an idea first.' }, 400);
       workspace.prepare(`INSERT INTO ideas VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,text=excluded.text`).run(itemId,user.id,text(body.title,100) || 'Untitled idea',text(body.text),now);
     } else {
-      if (!SUPPORTED_PLATFORMS[body.platform] || !text(body.handle,100)) return json({ error: 'Choose a platform and account label.' }, 400);
+      if (!Object.hasOwn(SUPPORTED_PLATFORMS, body.platform) || !text(body.handle,100)) return json({ error: 'Choose a platform and account label.' }, 400);
       workspace.prepare(`INSERT INTO channels (id,user_id,service,platform,name,handle,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'browser-assisted',?,?)`).run(itemId,user.id,body.platform,body.platform,text(body.handle,100),text(body.handle,100),now,now);
     }
     const row = workspace.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(itemId);

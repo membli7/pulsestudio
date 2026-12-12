@@ -84,6 +84,10 @@ export const SUPPORTED_PLATFORMS = {
     color: '#000000',
     icon: 'video',
   },
+  telegram: {
+    id: 'telegram', name: 'Telegram', composeUrl: 'https://web.telegram.org/',
+    charLimit: 4096, supportsMedia: true, color: '#229ED9', icon: 'share',
+  },
   whatsapp: { id: 'whatsapp', name: 'WhatsApp', composeUrl: 'https://web.whatsapp.com/', charLimit: 5000, supportsMedia: true, color: '#128c7e', icon: 'share' },
 
 };

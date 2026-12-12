@@ -48,7 +48,16 @@ For the optional Chrome/Edge extension:
 2. Enable Developer mode, choose **Load unpacked**, and select this repository's `extension` folder.
 3. Open Poppy Browser Companion, select your platforms, and click **Open selected platforms**.
 
-The extension stores only selected platform names. It does not request host, password, cookie, scripting, or page-reading permissions. It opens ordinary tabs in the current browser profile. Use separate browser profiles for different accounts on the same platform. The extension is a standalone launcher; it does not synchronize the Poppy account list.
+### Multi-platform workflow
+
+Open http://127.0.0.1:8787 in the Chrome or Edge profile with the extension. Reload both after updating. The bridge uses this address only. Use separate browser profiles for different clients or people sharing a computer.
+
+- In New post, write a caption and expand **Share across platforms or plan a week**. Select destinations and open the tabs together. Sign in, prepare media and right-click an empty text area or editable caption on each site. Choose **Use this empty editor for Poppy**. Pin the extension to see its check mark. Mark one editor per platform.
+- Return to Poppy and choose **Fill selected editors** within ten minutes. The extension uses temporary active-tab access. It checks the document, URL and field before inserting text. Rich editors can reject a change. Review the caption, media, account and audience in every tab and submit there.
+- Select a start time in Nairobi and one or more days to create independent reminders for each day and destination. Edit or delete them in Calendar. Save separate batches for different daily content. The extension stores times by workspace and sends a generic alert when the browser is running. Enable browser and OS notifications. Alerts can be delayed while asleep.
+- In Inbox, open selected inboxes. For YouTube, open comments in Studio. Select message text on a supported site, right-click and choose **Add selection to Poppy reply queue**. Use the companion side panel to draft and copy a reply. Check the recipient before sending. The source URL may open the general inbox.
+- Selected text, source URLs, reply drafts, marked editor references and the current caption stay in extension session storage. Remove clips or clear the caption in the panel. Closing the browser session clears session storage. Signing out of Poppy leaves the browser profile active.
+- To install the desktop web app, run the local server and use the browser's **Install Poppy Social Studio** or **Install this site as an app** command. Keep the server running. Companion features depend on extension support in that window.
 
 ### Local account browsers and confirmed publishing
 
@@ -82,7 +91,7 @@ Existing `data/default.sqlite`, other old databases, browser gallery keys, and `
 
 Photo gallery copies remain in browser storage, keyed by workspace; they are not encrypted and can be lost when browser data is cleared. Download important photos. Back up `data/` while the server is stopped; include existing files rather than deleting/resetting them.
 
-A scheduled item is a **publishing reminder** visible in Calendar and Dashboard, including overdue items. It does not send an OS notification or publish automatically; open Poppy to review it. The automatic Playwright scheduler is disabled. Historical simulation results are labelled simulated, never published.
+A scheduled item is a **publishing reminder** visible in Calendar and Dashboard, including overdue items. The optional companion can show browser notifications. Open Poppy to review each reminder. The automatic Playwright scheduler is disabled. Historical simulation results are labelled simulated, never published.
 
 ## Open-source strategy and limitations
 
