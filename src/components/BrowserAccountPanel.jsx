@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { browserApi } from '../lib/api.js';
+import { usePublishingMode } from '../lib/publishingContext.js';
 
-export default function BrowserAccountPanel({ channel, text, imageUrl = '', postId, onSavedPost, composer = false }) {
+export default function BrowserAccountPanel(props) {
+  const mode = usePublishingMode();
+  if (mode === 'companion') return <p>Sign in to this account in your own browser. Review the account, caption, media and audience before publishing in the platform tab.</p>;
+  return <LocalBrowserAccountPanel {...props} />;
+}
+
+function LocalBrowserAccountPanel({ channel, text, imageUrl = '', postId, onSavedPost, composer = false }) {
   const [state, setState] = useState({ status: 'closed', message: 'Open a separate browser for this account.' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

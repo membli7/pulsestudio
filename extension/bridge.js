@@ -1,4 +1,4 @@
-if (location.origin === 'http://127.0.0.1:8787' && document.querySelector('link[rel=manifest][href=\"/manifest.webmanifest\"]')) {
+if (location.origin === globalThis.POPPY_STUDIO_ORIGIN && document.querySelector('link[rel=manifest][href=\"/manifest.webmanifest\"]')) {
   // Only the extension worker can request this check. Page messages cannot supply identity.
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || message.action !== 'verifySession') return;

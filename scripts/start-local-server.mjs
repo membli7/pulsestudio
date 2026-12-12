@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import worker from '../worker/index.js';
 import { browserWorkflow } from '../src/posting/browserWorkerClient.js';
 import { localApi } from '../src/localApi.js';
+import { publishingMode } from '../src/posting/publishingMode.js';
 try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+publishingMode(); // Reject a misspelled mode before accepting requests.
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distRoot = path.resolve(projectRoot, 'dist');

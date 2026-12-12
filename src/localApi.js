@@ -5,6 +5,7 @@ import { PublishingJobs } from './posting/publishingJobs.js';
 import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
 import { LoginLimiter } from './auth/loginLimiter.js';
+import { publishingMode } from './posting/publishingMode.js';
 
 const publishingJobs = new PublishingJobs(browserWorkflow);
 const scrypt = promisify(scryptCallback);
@@ -21,7 +22,7 @@ function authDb() {
     CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);`);
   return db;
 }
-const publicUser = (user) => ({ id: user.id, email: user.email });
+const publicUser = (user) => ({ id: user.id, email: user.email, publishingMode: publishingMode() });
 function sessionResponse(db, user, redirect = false) {
   const secret = token();
   db.prepare('DELETE FROM login_sessions WHERE expires < ?').run(Date.now());
@@ -103,7 +104,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
     if (p === '/api/auth/logout' && request.method === 'POST') {
       db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
       const headers = { 'Set-Cookie': cookie('', 0) };
-      if (user) {
+      if (user && publishingMode() === 'local-browser') {
         // Revoke access first. A busy worker must not hold up sign-out indefinitely.
         let timer;
         try {
@@ -185,6 +186,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
     if (browserAction) {
       const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(browserAction[1]);
       if (!channel) return json({ error: 'Account not found.' }, 404);
+      if (publishingMode() === 'companion') return json({ error: 'Use the Poppy companion to prepare content. Review and publish in your platform tab.', code: 'companion_required' }, 409);
       const action = browserAction[2];
       if (action === 'status' && request.method === 'GET') {
         const result = await browserWorkflow.status(user.id, channel);
@@ -218,7 +220,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
       return json({ [resource]: rows.map(normalize) });
     }
     if (request.method === 'DELETE' && /^[a-zA-Z0-9_-]+$/.test(id)) {
-      if (resource === 'channels') {
+      if (resource === 'channels' && publishingMode() === 'local-browser') {
         const channel = workspace.prepare('SELECT * FROM channels WHERE id = ?').get(id);
         if (channel) await browserWorkflow.close(user.id, channel);
       }

@@ -59,6 +59,8 @@ test('companion limits navigation and consumes selected editors once', async () 
     } },
   };
   const context = vm.createContext({ chrome, URL });
+  const config = await readFile('extension/config.js', 'utf8');
+  context.importScripts = file => { assert.equal(file, 'config.js'); vm.runInContext(config, context); };
   vm.runInContext(await readFile('extension/worker.js', 'utf8'), context);
   class TextArea {
     get value() { return this.content || ''; }

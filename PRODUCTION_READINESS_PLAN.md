@@ -2,11 +2,31 @@
 
 Date: 12 December 2026 (Africa/Nairobi).
 
-Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agreed priority assessment.
+Target: hosted production deployment. Updated from the code review and fresh verification of commit `7b73439` on 12 December 2026. `SECURITY_AUDIT.md` contains the earlier detailed audit; the verification below is the latest plan baseline.
 
 **Current verdict: not ready for production.** Resolve the hosted architecture first: authentication, storage and browser-session design determine the remaining implementation work. Fixing Docker alone will not make the application production-ready.
 
+## Current verification baseline
+
+**Certain** means inspected source/configuration or a reproduced result. **Unverified** means acceptance evidence is still missing; it does not necessarily mean the feature is broken.
+
+| Check | Latest result | Remaining limitation |
+| --- | --- | --- |
+| `npm test` | 54 passed, 0 failed | Unit/API, mocked-provider and isolated-process coverage; not hosted acceptance. |
+| Production build | Passed into `.work/readiness-build` | JavaScript chunks approximately 643 KB and 1,122 KB minified; no performance benchmark. |
+| `npm audit --json` | Zero reported vulnerabilities | Root dependency graph only; not a container or comprehensive security scan. |
+| `node --test tests/browser-workflow.mjs` | 2 passed | Real Chromium with synthetic intercepted social pages; no live publishing. |
+| Browser smoke against fresh build | Original selector failed; disposable copy with `Reminders` changed to `Scheduled` passed completely | The tracked `tests/browser-smoke.mjs` remains unchanged and still needs correction. |
+| Publishing ownership reproduction | Confirmed a second service expires the first service's prepared approval | Integrity blocker remains open. |
+| Docker health probe reproduction | Unauthenticated request returned 401 | Deployment probe remains invalid. |
+
+Tests used in-memory databases or disposable fixtures. Initial test/build attempts encountered sandbox `spawn EPERM`; approved runs outside that sandbox succeeded. No application source or tracked tests were changed during verification. Disposable smoke helpers only redirected the server to the fresh build and, for the successful diagnostic run, corrected the Calendar selector.
+
+Public deployment, container execution, clean installation, live Google sign-in, live social publishing, live AI service operation, backup restoration and load behavior remain **unverified**. Docker and Podman were unavailable in the review environment.
+
 ## 1. Critical — Implement the hosted browser workflow
+
+**Status: open; certain architecture blocker.** The active worker launches headed Chromium on the server. No remote user interaction path exists, and the companion connects only to localhost.
 
 - Decide how users will sign in to social accounts and review posts: their own browser/companion, an interactive remote browser, or supported platform APIs.
 - Replace the current assumption that users can interact with browser windows opened on the server machine.
@@ -15,6 +35,8 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 **Completion gate:** a hosted user can securely sign in, prepare content, review the actual destination and approve publication through the chosen architecture.
 
 ## 2. Critical — Secure public access and authentication
+
+**Status: partially implemented.** Public API hostnames are still rejected, the server binds to loopback, and session/OAuth cookies lack `Secure`.
 
 - Implement the production HTTPS domain, exact origin validation and trusted-proxy configuration.
 - Set `Secure` session and OAuth cookies for hosted use.
@@ -27,6 +49,8 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 ## 3. High — Protect publishing state from concurrent servers
 
+**Status: open; reproduced again.** A second `PublishingJobs` service against the same database expires the first service's prepared approval. The server also falls back to another port when its requested port is occupied; there is no exclusive data-directory ownership lock. This demonstrates recovery interference, not duplicate live publication.
+
 - Initially enforce one API instance per data directory and fail clearly if another starts.
 - If multiple instances are required, implement coordinated job ownership and recovery.
 - Test concurrent startup, active submissions and server restarts.
@@ -34,6 +58,8 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 **Completion gate:** startup and recovery cannot invalidate another running instance's work or trigger duplicate submissions.
 
 ## 4. High — Produce a working deployment artifact
+
+**Status: open.** The Dockerfile uses Node 20 while the project recommends Node 24. Production-only installation omits Playwright, which is currently supplied through a development dependency. Chromium/system dependencies and browser interaction are not provisioned. The configured health URL returns 401 without authentication, and `curl` is not explicitly installed. Loopback binding prevents normal published-port access. Non-root storage permissions and browser-profile persistence remain unverified.
 
 - Update the Docker runtime to a supported version and include required runtime dependencies.
 - Provision persistent writable storage with appropriate non-root permissions.
@@ -44,9 +70,12 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 ## 5. High — Establish data and account recovery
 
+**Status: open.** Current-session logout/revocation has passing tests. Password recovery/change and a user-facing all-sessions revocation interface are absent. Backup restoration and historical credential remediation have not been independently verified.
+
 - Implement backups and verify restoration into an isolated environment.
 - Define recovery objectives and operational ownership.
-- Implement session revocation and password recovery.
+- Implement password recovery/change and all-sessions revocation, preserving working current-session logout.
+- Define and test email verification before treating password-registration email addresses as verified identities.
 - Assess historical committed secrets immediately. If any remain valid in a deployed or shared environment, rotate them before further deployment work.
 - Assess historical repository and builder-cache exposure where applicable.
 
@@ -54,14 +83,20 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 ## 6. High — Complete release validation
 
-- Repair the browser smoke test's outdated selector and run the entire workflow through completion.
+**Status: partially verified locally; hosted acceptance remains open.** All 54 unit/API tests and both synthetic Chromium publishing tests pass. The full fresh-build smoke workflow passes after a selector correction in a disposable copy. No tracked `.github` CI workflow was found; external CI was not inspected.
+
+- Change the tracked smoke test's Calendar button selector from `Reminders` to `Scheduled`, then rerun that maintained test against a fresh build.
 - Maintain automated security regressions and browser checks as release checks.
+- Add CI/release automation for clean installation, unit/API tests, production build and synthetic browser checks. Include important companion/security regressions currently held in ignored audit fixtures; update obsolete assertions before adopting them.
 - Verify real Google sign-in and the chosen publishing workflow using controlled accounts.
+- Verify the optional AI service if it is enabled in the release.
 - Keep synthetic test results distinct from live integration acceptance.
 
 **Completion gate:** complete end-to-end checks and controlled provider integration checks pass against the deployment candidate.
 
 ## 7. Medium — Bound resource use and add monitoring
+
+**Status: open.** CRUD lists return all rows, workspace database connections are cached without eviction, and AI responses are buffered before truncation. Existing request-size limits, browser-capacity limits and worker deadlines do not bound aggregate usage.
 
 - Add pagination, storage/request quotas and bounded database connections.
 - Limit AI response sizes and concurrent resource use.
@@ -72,6 +107,8 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 ## 8. Lower — Clean up repository and frontend delivery
 
+**Status: open.** Git still tracks 8,430 files under `node_modules`. The production build succeeds but reports large chunks. Clean-install reproducibility remains unverified.
+
 - Remove tracked generated dependencies through a deliberate repository cleanup.
 - Verify clean installation and reproducible builds.
 - Reduce oversized frontend bundles where practical.
@@ -81,6 +118,8 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 ## Release gate
 
-Complete priorities 1–6 and establish the capacity controls in priority 7 before onboarding production users. The existing passing tests provide a foundation, but do not clear these blockers. Priority 8 improves maintainability and delivery quality; it should not displace the security, integrity and recovery work above.
+**Execution order:** decide and document the browser ownership/interaction model first. Implement public access/authentication and exclusive data-directory ownership, then produce and test the deployment artifact. Recovery, credential-exposure assessment and maintained test corrections can proceed alongside that work. Finish with controlled provider acceptance, restore/load drills and operational checks against the release candidate.
+
+Complete priorities 1–6 and establish the capacity controls in priority 7 before onboarding production users. Clean-install/build verification is also required through priority 6; generated-file cleanup and bundle optimization in priority 8 should not displace security, integrity and recovery work. Passing local and synthetic tests does not clear hosted release gates.
 
 This document is a plan, not evidence that remediation has been completed. Record implementation and verification results in `SECURITY_AUDIT.md` as each gate is satisfied.

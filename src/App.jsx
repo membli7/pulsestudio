@@ -340,7 +340,7 @@ useEffect(() => {
             <span className="status-dot" aria-hidden="true" />
             <div><strong>Local mode</strong><small>Work saved on this device only</small></div>
           </div>
-          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>{user.email}</strong><small>Local on this computer</small></span></div>
+          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>{user.email}</strong><small>{user.publishingMode === 'companion' ? 'Your workspace' : 'Local on this computer'}</small></span></div>
         </div>
       </aside>
 

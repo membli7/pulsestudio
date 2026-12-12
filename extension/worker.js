@@ -1,4 +1,5 @@
-const studio = 'http://127.0.0.1:8787';
+importScripts('config.js');
+const studio = globalThis.POPPY_STUDIO_ORIGIN;
 
 async function verify(tabId) {
   const identity = await chrome.tabs.sendMessage(tabId, { action: 'verifySession' }, { frameId: 0 });
@@ -9,7 +10,8 @@ async function verify(tabId) {
 }
 
 async function activeSession() {
-  const tabs = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+  const studioUrl = new URL(studio);
+  const tabs = await chrome.tabs.query({ url: `${studioUrl.protocol}//${studioUrl.hostname}/*` });
   const candidates = tabs.filter(tab => tab.url?.startsWith(studio + '/') && !tab.incognito);
   return Promise.any(candidates.map(tab => verify(tab.id)));
 }
