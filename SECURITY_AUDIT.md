@@ -9,7 +9,13 @@ Date: 12 December 2026 (Africa/Nairobi). Reviewed checkout: `7921967`.
 - **Issue 3 — fixed locally in companion 2.1.** The worker verifies the session through the studio tab before accepting actions. Private items and editor grants are keyed by account and sign-in. The panel locks on workspace changes and rechecks access every three seconds while visible. Old data stays locked in extension session storage until the browser session ends. Reminder notifications remain generic. Reload the extension and studio after updating.
 - **Verification.** All 50 project tests, both updated audit checks and the frontend build passed. An unpacked extension in disposable Chromium with synthetic accounts and an in-memory API showed the caption and a seeded clip disappearing on logout, rejected a signed-out compose request and showed an empty panel for the second account. Editor isolation was tested with mocked scripting. Live social sites were not exercised. Issue 4 remains open.
 
-The sections below describe the original audit before remediation.
+### Fresh verification and issue 4 remediation, 12 December 2026
+
+- **Issue 3 verified locally.** Re-read the worker, bridge, panel and authenticated companion endpoint. Fresh runs passed all 50 project tests, both audit regressions, the frontend build and the disposable Chromium extension isolation test. Checks cover signed-out rejection, account switching, fresh-sign-in scopes, editor isolation and consumption, and caption/clip removal from the visible panel on logout. Editor filling remains mocked; live social sites were not exercised. Reload the installed extension and studio to apply companion 2.1.
+- **Issue 4 fixed locally in configuration.** `.dockerignore` now denies the context by default and admits only the package manifests, frontend entry/configuration and `src/`, `public/`, `scripts/`, and `worker/`. Trailing exclusions also block runtime directories, environment files, npm credentials, private-key files and SQLite databases inside those allowed directories. `Dockerfile` now copies explicit inputs instead of `COPY . .`, with exact package filenames in both stages. Root `data/`, `.work/`, `.wrangler/`, Git history and the archived application are outside the allowlist.
+- **Verification limits.** Reviewed the allowed source inventory and Docker copy inputs; `git diff --check` passed. Docker, Podman and Go are unavailable here, so no actual Docker context export, container build or Docker matcher test was run. The frontend build does not establish container runtime readiness. Prior remote/shared builder use and cache retention remain unknown; this change does not remove historical caches. No commit was made.
+
+The sections below describe the original audit before remediation, including the earlier statement that issue 4 remained open.
 
 ## Result and scope
 

@@ -1,10 +1,14 @@
 FROM node:20-slim AS builder
 WORKDIR /app
-COPY package*.json ./
+COPY package.json package-lock.json ./
 # Install build tools needed for native addons
 RUN apt-get update && apt-get install -y python3 make g++ gcc && rm -rf /var/lib/apt/lists/*
 RUN npm ci
-COPY . .
+COPY index.html vite.config.js ./
+COPY src/ ./src/
+COPY public/ ./public/
+COPY scripts/ ./scripts/
+COPY worker/ ./worker/
 RUN npm run build
 
 FROM node:20-slim
@@ -15,7 +19,7 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/worker ./worker
 COPY --from=builder /app/scripts ./scripts
-COPY package*.json ./
+COPY package.json package-lock.json ./
 # Install production deps only (omit dev)
 RUN npm ci --omit=dev
 # Non-root user
