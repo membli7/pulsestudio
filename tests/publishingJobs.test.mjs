@@ -38,17 +38,17 @@ test('lost response survives service restart and blocks new attempts until expli
   assert.equal((await service.prepare(db,'user',channel,{text:'Retry'})).job.status,'prepared');
 });
 
-test('startup converts in-flight submissions to unknown and expires stale approvals',async()=>{
+test('a second service in the same process cannot recover another services live jobs',async()=>{
   const db=getDb('jobs-restart'); const service=new PublishingJobs(worker(async()=>({status:'verified'})));
   const prepared=await service.prepare(db,'user',channel,{text:'Pending'});
   db.prepare("UPDATE publishing_jobs SET status='submitting' WHERE id=?").run(prepared.job.id);
   const restarted=new PublishingJobs(worker(async()=>({status:'verified'})));
-  assert.equal(restarted.list(db)[0].status,'submission_unknown');
+  assert.equal(restarted.list(db)[0].status,'submitting');
   await assert.rejects(restarted.confirm(db,'user',channel,input(prepared)),/already used/);
   const other=await restarted.prepare(db,'user',{...channel,id:'account-two'},{text:'Never sent'});
   const again=new PublishingJobs(worker(async()=>({status:'verified'})));
   again.init(db);
-  assert.equal(again.get(db,other.job.id).status,'expired');
+  assert.equal(again.get(db,other.job.id).status,'prepared');
 });
 
 test('newer draft edits invalidate approval and cannot be overwritten by an older result',async()=>{

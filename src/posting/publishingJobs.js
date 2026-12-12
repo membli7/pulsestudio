@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 const fail = message => Object.assign(new Error(message), { status: 409 });
+// Multiple service objects in one API process share the same cached connection.
+// Only the first initialization represents startup recovery.
+const initializedDatabases = new WeakSet();
 
 export class PublishingJobs {
-  constructor(worker) { this.worker = worker; this.initialized = new WeakSet(); }
+  constructor(worker) { this.worker = worker; }
 
   init(db) {
-    if (this.initialized.has(db)) return;
+    if (initializedDatabases.has(db)) return;
     db.exec(`CREATE TABLE IF NOT EXISTS publishing_jobs (
       id TEXT PRIMARY KEY, post_id TEXT NOT NULL, channel_id TEXT NOT NULL,
       account_label TEXT NOT NULL, platform TEXT NOT NULL, caption TEXT NOT NULL, image_url TEXT NOT NULL,
@@ -21,7 +24,7 @@ export class PublishingJobs {
       this.transition(db, job.id, job.status === 'submitting' ? 'submission_unknown' : 'expired',
         job.status === 'submitting' ? 'App restarted during submission. Check the platform before resolving this job.' : 'App restarted. Prepare a new approval; no submission is inferred.');
     }
-    this.initialized.add(db);
+    initializedDatabases.add(db);
   }
 
   transaction(db, action) {

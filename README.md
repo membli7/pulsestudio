@@ -26,7 +26,7 @@ node scripts/build-companion.mjs https://your-studio.example
 
 Load `.work/companion-package` as an unpacked extension in Chrome/Edge. The package grants access to that hostname only and checks the exact origin, including port, at runtime. It rejects wildcard hosts, non-HTTPS hosted addresses and URLs containing credentials, paths, queries or fragments. Keep a signed-in studio tab open. For local testing use `http://127.0.0.1:8787`, or load the source `extension` folder directly. Install only one studio package per browser profile to avoid competing bridges. Extension-store distribution is not implemented.
 
-**This is an architecture implementation step, not a hosted release.** Public HTTPS origin checks, Secure cookies and explicit proxy trust are implemented in the Node server. Exclusive storage ownership, deployment and live acceptance remain open in `PRODUCTION_READINESS_PLAN.md`. Synthetic tests do not establish that a public deployment works.
+**This is an architecture implementation step, not a hosted release.** Public HTTPS origin checks, Secure cookies, explicit proxy trust and exclusive data-directory ownership are implemented in the Node server. Deployment and live acceptance remain open in `PRODUCTION_READINESS_PLAN.md`. Synthetic tests do not establish that a public deployment works.
 
 Companion checks: `npm test`, `node --test tests/companion-browser.mjs`, and `node --test tests/companion-ui.mjs` after building. The UI test reads `dist` by default; set `POPPY_TEST_BUILD_DIR` to test a separate build directory. Tests use synthetic pages or in-memory databases and do not publish to live platforms.
 
@@ -56,7 +56,7 @@ Hosted session and OAuth cookies are HttpOnly, SameSite=Lax and Secure; response
 
 If Google sign-in is enabled, set both credentials and register/set `GOOGLE_REDIRECT_URI=https://studio.example.com/api/auth/google/callback`. Startup rejects a mismatched redirect. Build the companion package for the same public origin. No existing `.env` or account data is changed automatically.
 
-Run exactly one API process per data directory. Login limits are 20 attempts per client/account and 100 per client per minute, with bounded process-local counters and `Retry-After`. The trusted proxy supplies the client identity, so separate clients do not share one proxy bucket. Counters reset on restart; shared counters and coordinated storage/job ownership are prerequisites for multiple API processes. Hosted startup fails on an occupied port rather than silently choosing another port.
+Run exactly one API process per data directory. Login limits are 20 attempts per client/account and 100 per client per minute, with bounded process-local counters and `Retry-After`. The trusted proxy supplies the client identity, so separate clients do not share one proxy bucket. Counters reset on restart; shared counters and coordinated storage/job ownership are prerequisites for multiple API processes. Startup fails on an occupied port in both local and hosted modes rather than silently choosing another port.
 
 `npm test` includes hosted configuration/API security tests and a disposable running-server proxy test. To verify browser behavior against a synthetic HTTPS origin and a fresh build:
 
@@ -132,7 +132,7 @@ A visible platform success message produces `verified`; a successful click witho
 
 Calendar now includes Publishing history (latest 200 jobs), with account, caption, timestamps, attempt count, and result. For submitted or submission_unknown jobs, inspect the real platform and choose I checked: published or I checked: not published, including an explanatory note. A user-reported publication is labelled user_verified, distinct from the adapter's platform confirmation. History remains even if a draft or account shortcut is removed. Attachments are stored as intended draft snapshots; their upload is still manually reviewed and not independently verified.
 
-Recovery assumes one API server is running against this data directory. Concurrent API servers are not supported. No automatic retry or unattended scheduled dispatch has been added.
+Recovery enforces one API server per data directory. The API acquires a dedicated SQLite ownership lock before serving requests or opening workspace databases; a second server exits with a clear error. Creating another publishing-service object within that process does not repeat recovery. No automatic retry or unattended scheduled dispatch has been added.
 
 Login screens, recognized human-verification challenges, ambiguous controls, and unsupported layouts pause for manual attention. There is no CAPTCHA solving, stealth fingerprinting, proxy rotation, or verification bypass. Adapter selectors currently target English interfaces and are tested against synthetic layouts; live platform UI changes may require updating them.
 
@@ -143,6 +143,12 @@ All listed platforms can open in dedicated profiles, but only X and Instagram ha
 Profile files contain sensitive session material. They are not a custom encrypted vault and must be protected by your OS account and disk security. Use an established password manager; Poppy does not accept social passwords in its own forms.
 
 ## Storage and reminders
+
+`POPPY_DATA_DIR` optionally selects an absolute persistent data directory; an unset/blank value keeps the existing project `data/` folder. A relative value resolves against the server's working directory. Changing the setting does not migrate existing accounts or data. Browser profiles remain in their existing `.work/browser-profiles/` location.
+
+The API retains an exclusive transaction on `.poppy-owner.sqlite` until it exits, including during graceful HTTP/browser-worker drain. The file contains no account data. Keep this file in place and never delete it to force takeover of a running process. A crash releases the operating-system lock, so the next process can start without manual stale-file cleanup. This uses [SQLite's exclusive locking](https://www.sqlite.org/lockingv3.html) on a separate file, leaving workspace database transactions independent.
+
+Use a local filesystem with reliable SQLite locking, not a shared/network filesystem or a multi-host data mount. Stop all older Poppy servers before upgrading: code without the lock cannot be excluded by this protocol. Container-volume ownership, permissions and locking still need deployment acceptance. On shutdown, the server waits for active requests and browser cleanup for up to 15 seconds while retaining ownership; interrupted submissions remain unknown and are never automatically replayed.
 
 Each new account has a separate SQLite workspace under `data/`; session tokens are random and only their hashes are stored. Passwords use salted scrypt hashes. Session cookies are HttpOnly and SameSite=Lax, with Secure added in hosted mode. The server defaults to loopback and checks request origins. Hosted access requires the explicit HTTPS/proxy settings above; filesystem data is not an encrypted vault.
 

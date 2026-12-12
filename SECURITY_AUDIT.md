@@ -50,13 +50,15 @@ The existing limiter allows 20 attempts per client/account and 100 per client pe
 
 Password recovery/change, email verification and an all-sessions revocation interface remain Stage 5 work. They are not added by these hosted transport/authentication changes.
 
-### P3 — Multiple API instances can mutate each other's publishing state
+### P3 — Single-process data ownership implemented and verified
 
-**Certain; medium integrity/availability risk.** `scripts/start-local-server.mjs:172-175` starts on another port when the default port is occupied. There is no data-directory ownership lock. `src/posting/publishingJobs.js:8-23` treats every newly initialized service as a restart and expires prepared jobs or marks submitting jobs unknown.
+**Remediated for the supported single-process/local-filesystem architecture, 12 December 2026.** `src/storage/ownership.js` holds an exclusive SQLite transaction on a dedicated `.poppy-owner.sqlite` file for the API process lifetime. Startup acquires it before listening; `getDb` also acquires it before opening disk-backed workspace databases. Another API process using that directory fails before recovery or request handling. Neither lock-file deletion nor PID/timeout-based takeover is used.
 
-An isolated reproduction created a prepared approval with one `PublishingJobs` instance, then read history through a second instance against the same database. The first instance's approval changed to **expired**. This demonstrates recovery interference; it does not demonstrate duplicate live publication. Browser profile locks and in-memory worker locks do not establish API-wide ownership.
+The original same-process reproduction is also fixed: `PublishingJobs` initialization is shared across service objects using the cached connection. Only the first initialization runs recovery. The server no longer falls back to another port, in either mode. Shutdown stops accepting connections and keeps ownership while HTTP requests and the browser worker drain, with a 15-second forced-exit deadline. Interrupted durable submit intent remains subject to the existing unknown-outcome/no-replay recovery policy.
 
-**Required:** enforce exclusive ownership of each data directory for a single-instance deployment, or implement durable worker/job ownership and coordinated recovery for multiple instances. Verify concurrent startup, rolling restart and active-submission behavior before scaling.
+**Fresh verification:** all **67 unit/API/process tests passed**. Four new disk-backed process regressions cover simultaneous startup, contention during prepared/active jobs, forced-exit recovery, occupied-port failure, ownership transfer and graceful shutdown with a pending API request. Recovery expires unused approvals and marks an interrupted submission `submission_unknown` with one recorded attempt and zero new dispatches. A maintained regression verifies that another service object cannot recover live jobs in the same process. Tests used disposable data directories and synthetic workers; no real account data or social platform was changed.
+
+**Limits:** one API process per directory on a local filesystem with working SQLite locks. Actual container-volume behavior remains Stage 4 acceptance work; shared/network filesystems and multi-host/distributed operation are unsupported. Stop pre-upgrade servers before starting this version, since older code does not participate in the ownership protocol. `POPPY_DATA_DIR` selects a directory without moving or migrating existing data. No deployment was performed.
 
 ### P4 — Docker image is not a verified production runtime
 

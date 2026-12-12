@@ -4,7 +4,7 @@ Date: 12 December 2026 (Africa/Nairobi).
 
 Target: hosted production deployment. Updated from the code review and fresh verification of commit `7b73439` on 12 December 2026. `SECURITY_AUDIT.md` contains the earlier detailed audit; the verification below is the latest plan baseline.
 
-**Current verdict: not ready for production.** Companion architecture and Stage 2 hosted authentication controls are implemented and locally verified. Public acceptance, storage ownership, deployment and recovery gates remain open. Fixing Docker alone will not make the application production-ready.
+**Current verdict: not ready for production.** Companion architecture, Stage 2 hosted authentication controls and Stage 3 single-process storage ownership are implemented and locally verified. Public acceptance, deployment and recovery gates remain open. Fixing Docker alone will not make the application production-ready.
 
 ## Earlier verification baseline (before Stage 1/2 implementation)
 
@@ -53,13 +53,18 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 ## 3. High — Protect publishing state from concurrent servers
 
-**Status: open; reproduced again.** A second `PublishingJobs` service against the same database expires the first service's prepared approval. The server also falls back to another port when its requested port is occupied; there is no exclusive data-directory ownership lock. This demonstrates recovery interference, not duplicate live publication.
+**Status: implemented and verified for one API process per local data directory, 12 December 2026.** The API acquires a dedicated SQLite exclusive ownership lock before listening or opening workspace databases. A competing process exits with a clear error before recovery can touch another process's jobs. Database access also acquires ownership when called outside the HTTP entry point. The same-process reproduction is fixed: multiple publishing-service objects share initialization for each cached database connection.
 
-- Initially enforce one API instance per data directory and fail clearly if another starts.
-- If multiple instances are required, implement coordinated job ownership and recovery.
-- Test concurrent startup, active submissions and server restarts.
+- Implemented: ownership held until process exit, including HTTP/browser-worker shutdown drain. The lock file is never deleted or reclaimed using a timer/PID; process death releases the OS lock.
+- Implemented: occupied ports fail startup in both local and hosted modes. No automatic fallback port is selected.
+- Implemented: optional `POPPY_DATA_DIR`, defaulting to the existing project `data/` folder. No existing data was moved or migrated.
+- Verified: simultaneous startup admits one server; competing servers preserve prepared approvals and active submissions; forced exit permits restart; unused approvals expire and interrupted submissions become `submission_unknown` without replay. Graceful shutdown retains ownership until an in-flight API request completes.
 
-**Completion gate:** startup and recovery cannot invalidate another running instance's work or trigger duplicate submissions.
+**Verification:** all **67 unit/API/process tests passed**, including four new ownership regressions and the corrected same-process recovery regression. Disk-backed tests used disposable directories and synthetic publishing workers; existing account data and live social platforms were not used. No frontend changes were made, so a new frontend build was not required.
+
+**Deployment constraint:** one API process per data directory on a local filesystem supporting SQLite locks. Shared/network filesystems, multi-host deployments and distributed job ownership are not supported. Verify the selected container volume's lock behavior during Stage 4. Older servers without this lock must be stopped before upgrading; the lock cannot coordinate with code that does not acquire it.
+
+**Completion gate:** satisfied in the tested single-process/local-filesystem architecture: startup and recovery cannot invalidate another running instance's work or replay a submission. This is not evidence of live social publication or container-volume acceptance.
 
 ## 4. High — Produce a working deployment artifact
 

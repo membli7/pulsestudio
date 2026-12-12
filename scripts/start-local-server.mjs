@@ -7,9 +7,12 @@ import { browserWorkflow } from '../src/posting/browserWorkerClient.js';
 import { localApi } from '../src/localApi.js';
 import { publishingMode } from '../src/posting/publishingMode.js';
 import { hostingConfig, requestContext } from '../src/auth/hosting.js';
+import { ensureDataOwnership } from '../src/storage/ownership.js';
 try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 publishingMode(); // Reject a misspelled mode before accepting requests.
 const config = hostingConfig();
+try { ensureDataOwnership(); }
+catch (error) { console.error(error.message); process.exit(1); }
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distRoot = path.resolve(projectRoot, 'dist');
@@ -164,7 +167,6 @@ const server = createServer(async (incoming, outgoing) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
 server.maxHeadersCount = 100;
-let fallbackAttempted = false;
 server.once('listening', () => {
   const address = server.address();
   if (address && typeof address === 'object') actualPort = address.port;
@@ -174,23 +176,30 @@ server.once('listening', () => {
   // Browser-assisted reminders never submit content automatically.
 });
 server.on('error', (error) => {
-  if (!config.origin && error?.code === 'EADDRINUSE' && !fallbackAttempted) {
-    fallbackAttempted = true;
-    console.warn(`Port ${port} is already in use; trying an available localhost port instead.`);
-    server.listen(0, host);
-    return;
-  }
   console.error(`Poppy local server error: ${error?.message || 'unknown error'}`);
-  process.exitCode = 1;
+  void shutdown(1);
 });
 server.on('clientError', (_error, socket) => {
   socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
 });
+let stopping = false;
+async function shutdown(exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  // Retain ownership while in-flight handlers record their outcomes. A forced
+  // exit leaves durable submit intent for recovery, never an automatic replay.
+  const deadline = setTimeout(() => process.exit(1), 15000);
+  deadline.unref();
+  try {
+    const drained = new Promise(resolve => server.close(resolve));
+    await Promise.all([drained, browserWorkflow.shutdown()]);
+    process.exit(exitCode);
+  } catch {
+    process.exit(1);
+  }
+}
+
 server.listen(port, host);
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, async () => {
-    server.close();
-    await browserWorkflow.shutdown();
-    process.exit(0);
-  });
+  process.on(signal, () => { void shutdown(); });
 }
