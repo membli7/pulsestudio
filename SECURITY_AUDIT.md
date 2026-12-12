@@ -2,6 +2,14 @@
 
 Date: 12 December 2026 (Africa/Nairobi). Reviewed checkout: `7921967`.
 
+## Remediation follow-up, 12 December 2026
+
+- **Issue 1 — current tree cleaned, historical exposure remains.** Live remote main matched local commit `8b90df2`. The tree excludes .env and 998 generated artifacts. All 999 files remain locally and are ignored. Both local secrets differ from the old values. Older commits still contain the original values. Reuse outside this checkout is unknown. No history rewrite was performed.
+- **Issue 2 — fixed locally.** Logout revokes the server session before browser cleanup and expires the cookie even if cleanup fails. After a failure or two-second wait, the sign-in page warns the user to close remaining account windows manually. Signing out of Poppy does not revoke third-party social sessions.
+- **Verification.** All 49 project tests passed, including busy and stalled cleanup cases. The frontend production build passed. The isolated logout reproduction now checks for revocation and passed with a simulated worker failure. The separate extension reproduction still demonstrates issue 3. Issues 3 and 4 remain open.
+
+The sections below describe the original audit before remediation.
+
 ## Result and scope
 
 Four findings require remediation. No critical or high-severity exploit was confirmed in the active local-only server. This is a source and isolated-test audit, not certification or proof that the application has no other vulnerabilities.
