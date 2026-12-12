@@ -145,10 +145,10 @@ export default function DashboardPage({
           </span>
           <span className="eyebrow">{workspaceName || 'Poppy Social Studio'}</span>
           <h1 id="page-title" tabIndex="-1">
-            Your workspace
+            A little planning. More possibility.
           </h1>
           <p className="welcome-copy">
-            Local-first creative workspace for photo editing, AI image generation, and post planning.
+            Shape your next idea, prepare your content, and keep your publishing plans in view.
           </p>
         </div>
         <div className="welcome-actions">
@@ -169,6 +169,24 @@ export default function DashboardPage({
             <Icon name="plus" size={18} />
             New post
           </button>
+        </div>
+      </section>
+
+      <section className="metrics-grid" aria-label="Workspace overview">
+        <MetricCard label="Drafts in progress" value={localDrafts.length} detail="Ready when inspiration strikes" icon="pencil" />
+        <MetricCard label="Publishing reminders" value={scheduledPosts.length} detail="Planned in your calendar" icon="calendar" />
+        <MetricCard label="Saved ideas" value={totalIdeasCount} detail="Your next post starts here" icon="spark" />
+        <MetricCard label="Account shortcuts" value={channels.length} detail="Open and manage your platforms" icon="grid" />
+      </section>
+
+      <section className="studio-launchpad" aria-labelledby="launchpad-heading">
+        <div className="studio-launchpad__intro"><p className="eyebrow">Make something great</p><h2 id="launchpad-heading">From first thought to final post.</h2><p>Choose where you want to begin.</p></div>
+        <div className="studio-shortcuts">
+          {[
+            { page: 'compose', icon: 'pencil', title: 'Write a post', copy: 'Give your next story a first draft.' },
+            { page: 'editor', icon: 'image', title: 'Edit a photo', copy: 'Make your visuals ready to share.' },
+            { page: 'calendar', icon: 'calendar', title: 'Plan your week', copy: 'Find a place for every idea.' },
+          ].map(item => <button key={item.page} type="button" className="studio-shortcut" onClick={() => item.page === 'compose' ? onCompose?.() : onNavigate?.(item.page)}><span className="studio-shortcut__icon"><Icon name={item.icon} size={20} /></span><span><strong>{item.title}</strong><small>{item.copy}</small></span><Icon name="arrow" size={17} /></button>)}
         </div>
       </section>
 
@@ -241,13 +259,13 @@ export default function DashboardPage({
           <div className="notice-body"><strong>Browser shortcuts ready</strong><p>Review and publish on each platform. No account data is synchronized.</p></div>
         </div>
       ) : (
-        <div className="notice notice--warning" role="status">
+        <div className="notice notice--local" role="status">
           <Icon name="leaf" size={18} />
           <div><strong>Local mode</strong><p>All content saved locally on this device only.</p></div>
         </div>
       )}
 
-      {(localDrafts.length > 0 || upcomingPosts.length > 0) && (
+      <div className="dashboard-content-grid">
         <section className="panel panel--upcoming" aria-labelledby="upcoming-heading">
           <div className="panel__heading">
             <div>
@@ -282,7 +300,8 @@ export default function DashboardPage({
               <Icon name="calendar" size={20} />
               <div>
                 <strong>No upcoming posts</strong>
-                <p>Try "New post" to add items to your queue.</p>
+                <p>Give your next post a date to see it here.</p>
+                <button className="text-button" type="button" onClick={() => onCompose?.()}>Create your next post <Icon name="arrow" size={14} /></button>
               </div>
             </div>
           )}
@@ -296,13 +315,12 @@ export default function DashboardPage({
             </span>
           </div>
         </section>
-      )}
 
       <section className="panel panel--upcoming" aria-labelledby="dashboard-ideas-heading">
         <div className="panel__heading">
           <div>
             <p className="eyebrow">Creative stash</p>
-            <h2 id="dashboard-ideas-heading">Recent Ideas & Hooks</h2>
+              <h2 id="dashboard-ideas-heading">Recent ideas & hooks</h2>
           </div>
           <button
             className="text-button"
@@ -339,10 +357,12 @@ export default function DashboardPage({
             <div>
               <strong>Idea bank is empty</strong>
               <p>Capture sparks and campaign topics to draft later.</p>
+              <button className="text-button" type="button" onClick={() => onNavigate?.('ideas')}>Capture an idea <Icon name="arrow" size={14} /></button>
             </div>
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }

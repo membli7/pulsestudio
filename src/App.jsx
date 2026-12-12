@@ -351,21 +351,18 @@ useEffect(() => {
             {channels.length > 0 ? (
               <button
                 type="button"
-                className="button button--quiet button--small"
+                className="button button--quiet button--small topbar__account"
                 onClick={() => setIsConnectModalOpen(true)}
                 title="Browser-assisted account"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', border: '1px solid var(--border-color, #e2e8f0)' }}
               >
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#16a34a', display: 'inline-block' }} />
+                <span className="topbar__account-dot" aria-hidden="true" />
                 <strong>{channels[0].name || channels[0].handle}</strong>
-                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Account</span>
               </button>
             ) : (
               <button
                 type="button"
                 className="button button--quiet button--small"
                 onClick={() => setIsConnectModalOpen(true)}
-                style={{ color: '#e1306c', borderColor: '#e1306c', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
               >
                 <Icon name="image" size={15} />
                 <span>Add account</span>
