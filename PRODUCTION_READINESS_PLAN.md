@@ -18,10 +18,12 @@ Target: hosted production deployment. Based on `SECURITY_AUDIT.md` and the agree
 
 - Implement the production HTTPS domain, exact origin validation and trusted-proxy configuration.
 - Set `Secure` session and OAuth cookies for hosted use.
-- Replace the shared login throttle with account/client-aware controls suitable for the deployment.
+- Account/client login limits are implemented for a single API process: 20 attempts per client/account and 100 per client per minute, with bounded counter storage and `Retry-After`. Complete trusted-proxy client identification and shared counters if multiple API processes are deployed.
 - Verify authentication, CSRF/origin protection and tenant isolation through the public deployment.
 
 **Completion gate:** public-domain access works securely, one client's failed logins cannot block every user, and users cannot access another workspace.
+
+**Implementation progress (12 December 2026):** removed the process-wide login bucket. The Node entry point supplies the socket peer address and does not trust incoming forwarding headers. All 54 unit/API tests pass, including four new limiter regressions. Hosted HTTPS, cookies, proxy configuration and public-deployment checks remain open; this priority is not complete.
 
 ## 3. High — Protect publishing state from concurrent servers
 

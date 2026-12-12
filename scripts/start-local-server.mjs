@@ -144,7 +144,9 @@ const environment = {
 const server = createServer(async (incoming, outgoing) => {
   try {
     const request = await toWebRequest(incoming, actualPort);
-    const result = await localApi(request) || await worker.fetch(request, environment);
+    // Use the socket peer, never client-supplied forwarding headers. Hosted
+    // reverse proxies need an explicit trusted-proxy policy before deployment.
+    const result = await localApi(request, { clientAddress: incoming.socket.remoteAddress || 'unknown' }) || await worker.fetch(request, environment);
     sendResponse(outgoing, result);
   } catch (error) {
     if (error?.statusCode === 413) {

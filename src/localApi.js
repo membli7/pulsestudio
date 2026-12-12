@@ -4,6 +4,7 @@ import { getDb } from './db.js';
 import { PublishingJobs } from './posting/publishingJobs.js';
 import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
+import { LoginLimiter } from './auth/loginLimiter.js';
 
 const publishingJobs = new PublishingJobs(browserWorkflow);
 const scrypt = promisify(scryptCallback);
@@ -12,7 +13,7 @@ const token = () => randomBytes(32).toString('hex');
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...headers } });
 const cookie = (value, age = 604800) => `poppy_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}`;
 const cookies = (request) => Object.fromEntries((request.headers.get('cookie') || '').split(';').map(s => s.trim().split('=')));
-const attempts = new Map();
+const loginLimiter = new LoginLimiter();
 function authDb() {
   const db = getDb('_auth');
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE, password TEXT, salt TEXT, google_sub TEXT UNIQUE);
@@ -37,7 +38,7 @@ async function bodyOf(request) {
 function text(value, max = 10000) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
 
 // This is the local Node entry point. Never accept a workspace id as authorization.
-export async function localApi(request) {
+export async function localApi(request, { clientAddress = 'local' } = {}) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/api/')) return null;
   try {
@@ -83,9 +84,8 @@ export async function localApi(request) {
       const body = await bodyOf(request); const email = text(body.email, 254).toLowerCase();
       const password = body.password;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 12 || password.length > 256) return json({ error: 'Enter a valid email and a password of 12–256 characters.' }, 400);
-      const now = Date.now(); const bucket = attempts.get('local') || { count: 0, until: now + 60000 };
-      if (bucket.until < now) { bucket.count = 0; bucket.until = now + 60000; }
-      attempts.set('local', bucket); if (++bucket.count > 20) return json({ error: 'Too many sign-in attempts. Try again in one minute.' }, 429);
+      const limit = loginLimiter.check(clientAddress, email);
+      if (!limit.allowed) return json({ error: 'Too many sign-in attempts. Try again shortly.', retryAfter: limit.retryAfter }, 429, { 'Retry-After': String(limit.retryAfter) });
       let user = db.prepare('SELECT * FROM accounts WHERE email = ?').get(email);
       if (p.endsWith('/register')) {
         if (user) return json({ error: 'An account already exists. Sign in instead.' }, 409);

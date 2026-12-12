@@ -30,7 +30,9 @@ Tests used in-memory workspace databases or disposable fixtures. Browser posting
 
 ### P2 — Authentication controls assume one local installation
 
-**Certain; high availability risk if exposed to public users.** `src/localApi.js:86-88` uses a single process-wide `attempts.get('local')` bucket for all registration and login attempts. Twenty failed requests for one email cause an unrelated email to receive **429**, reproduced in isolation. One client can deny sign-in to everyone; replicas also have independent counters that reset on restart.
+**Partially remediated, 12 December 2026 (working-tree changes after the reviewed commit).** The original process-wide login bucket has been replaced by `src/auth/loginLimiter.js`: 20 attempts per client/account and 100 per client per minute. Counter storage is capped at 20,000 entries and throttled responses include `Retry-After`. The active Node server supplies the socket peer address; request forwarding headers cannot override it. Regressions verify that a blocked account does not consume other accounts' remaining quota, a separate client is unaffected, rotating accounts encounters the client limit, and counters expire without unbounded growth. All **54 unit/API tests pass** after this change.
+
+**Remaining hosted availability risk:** counters are still process-local and reset on restart. Behind a reverse proxy, clients currently share the proxy socket address until a trusted-proxy policy is implemented. Distributed counters, deployment-specific limits and overload testing remain necessary before hosted release. At counter capacity, new identities are denied until entries expire; this bounded-memory fallback is not proof of resistance to distributed denial of service.
 
 **Certain; medium hosted session-hardening gap.** The session and OAuth cookies lack `Secure` (`src/localApi.js:13,58`). HttpOnly and SameSite=Lax are present, but HTTPS-only cookie delivery is not enforced by the application. TLS termination and HSTS were not inspected in any deployed environment. This is not a demonstrated network interception attack.
 
