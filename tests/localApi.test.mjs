@@ -68,6 +68,24 @@ test('logout revokes access before browser cleanup fails or stalls', async t => 
   }
 });
 
+test('companion storage scope expires on logout and changes on fresh sign-in', async () => {
+  const account = { email: 'companion@example.test', password: 'synthetic companion password' };
+  const signup = await call('auth/register', 'POST', account);
+  const cookie = signup.headers.get('set-cookie').split(';')[0];
+  const check = token => call('auth/companion', 'GET', null, token);
+  const first = await (await check(cookie)).json();
+  assert.equal(first.owner, (await signup.json()).user.id);
+  assert.match(first.scope, /^[a-f0-9]{64}$/);
+  assert.notEqual(first.scope, cookie.split('=')[1]);
+  assert.deepEqual(await (await check(cookie)).json(), first);
+  await call('auth/logout', 'POST', null, cookie);
+  assert.equal((await check(cookie)).status, 401);
+  const login = await call('auth/login', 'POST', account);
+  const next = await (await check(login.headers.get('set-cookie').split(';')[0])).json();
+  assert.equal(next.owner, first.owner);
+  assert.notEqual(next.scope, first.scope);
+});
+
 test('origin checks and path validation', async () => {
   assert.equal((await call('auth/register', 'POST', { email: 'evil@example.test', password: 'long enough password' }, null, { Origin: 'https://attacker.example' })).status, 403);
   assert.throws(() => getDb('../../escape'), /Invalid workspace/);

@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Poppy Browser Companion",
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "host_permissions": ["http://127.0.0.1/*"],
   "description": "Prepare posts, collect selected messages and receive local reminders.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel", "alarms", "notifications", "contextMenus"],
   "background": { "service_worker": "worker.js" },

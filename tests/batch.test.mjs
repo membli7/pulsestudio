@@ -44,12 +44,15 @@ test('companion limits navigation and consumes selected editors once', async () 
   };
   const event = { addListener() {} };
   const opened = [];
+  const owner = 'u-' + 'a'.repeat(32);
+  const first = { owner, scope: 'a'.repeat(64) };
+  let identity = first;
   const chrome = {
     runtime: { onInstalled: event, onMessage: event, onStartup: event },
     contextMenus: { onClicked: event }, notifications: { onClicked: event },
     storage: { session, local: session }, alarms: { onAlarm: event, create: async () => {} },
     action: { setBadgeText: async () => {} },
-    tabs: { create: async ({ url }) => opened.push(url) },
+    tabs: { create: async ({ url }) => opened.push(url), sendMessage: async () => identity },
     scripting: { executeScript: async ({ target }) => {
       if (target.tabId === 3) throw Error('Closed');
       return [{ result: true }];
@@ -84,11 +87,24 @@ test('companion limits navigation and consumes selected editors once', async () 
   await context.handle({ action: 'compose', data });
   assert.equal(opened.length, 2);
   await assert.rejects(context.handle({ action: 'compose', data: { ...data, platforms: ['https://example.com/'] } }));
-  store['editor-x'] = { tabId: 3, expires: Date.now() + 60000 };
-  store['editor-telegram'] = { tabId: 4, expires: Date.now() + 60000 };
-  assert.equal((await context.fillEditors(data)).filled.join(), 'telegram');
-  assert.equal((await context.fillEditors(data)).filled.length, 0);
-  const owner = 'u-' + 'a'.repeat(32);
+  const key = name => context.privateKey(first, name);
+  assert.equal(store[key('caption')], 'Hello');
+  store[key('editor-x')] = { tabId: 3, expires: Date.now() + 60000 };
+  store[key('editor-telegram')] = { tabId: 4, expires: Date.now() + 60000 };
+  const fill = () => context.handle({ action: 'fill', data: { ...data, ...first } }, 1);
+  identity = null;
+  await assert.rejects(fill, /Sign in/);
+  identity = { owner: 'u-' + 'b'.repeat(32), scope: 'b'.repeat(64) };
+  assert.equal((await fill()).filled.length, 0);
+  await assert.rejects(context.handle({ action: 'schedule', data: { owner, times: [] } }, 1), /Workspace changed/);
+  await context.handle({ action: 'compose', data: { ...data, text: 'Second' } }, 1);
+  assert.equal(store[key('caption')], 'Hello');
+  assert.equal(store[context.privateKey(identity, 'caption')], 'Second');
+  identity = { owner, scope: 'c'.repeat(64) };
+  assert.equal((await fill()).filled.length, 0);
+  identity = first;
+  assert.equal((await fill()).filled.join(), 'telegram');
+  assert.equal((await fill()).filled.length, 0);
   const time = Date.now() + 3600000;
   await context.schedule({ owner, times: [time, time] });
   assert.equal(store.schedules[owner].length, 1);

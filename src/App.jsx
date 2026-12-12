@@ -323,7 +323,7 @@ useEffect(() => {
   const today = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-poppy-owner={user.id}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <aside className="sidebar" aria-label="Poppy workspace">
         <div className="sidebar__brand"><span className="brand-mark"><Icon name="leaf" size={22} /></span><span><strong>Poppy</strong><small>Social Studio</small></span></div>

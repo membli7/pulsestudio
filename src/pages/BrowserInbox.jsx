@@ -50,7 +50,7 @@ export default function BrowserInbox() {
     </section>
     <section className="panel poppy-tools">
       <h2>Reply queue</h2>
-      <p>Select a message on a platform and right-click “Add selection to Poppy reply queue”. The companion sidebar keeps your selected messages and draft replies together for this browser session. Open it from the extension menu at any time.</p>
+      <p>Select a message on a platform and right-click “Add selection to Poppy reply queue”. Keep Poppy open and signed in to use the companion sidebar. Copy any replies you need before signing out. A new sign-in starts an empty queue.</p>
       <label className="field-group">Quick reply
         <textarea rows={4} placeholder="Draft a response to copy into a conversation" value={reply} onChange={event => setReply(event.target.value)} />
       </label>

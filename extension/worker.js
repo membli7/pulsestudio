@@ -1,5 +1,23 @@
 const studio = 'http://127.0.0.1:8787';
 
+async function verify(tabId) {
+  const identity = await chrome.tabs.sendMessage(tabId, { action: 'verifySession' }, { frameId: 0 });
+  if (!/^u-[a-f0-9]{32}$/.test(identity?.owner) || !/^[a-f0-9]{64}$/.test(identity?.scope)) {
+    throw Error('Sign in to Poppy and reload the studio.');
+  }
+  return identity;
+}
+
+async function activeSession() {
+  const tabs = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+  const candidates = tabs.filter(tab => tab.url?.startsWith(studio + '/') && !tab.incognito);
+  return Promise.any(candidates.map(tab => verify(tab.id)));
+}
+
+function privateKey(identity, name) {
+  return identity.owner + ':' + identity.scope + ':' + name;
+}
+
 // These two functions run in the extension's isolated world in the chosen tab.
 function markEditor(nonce) {
   const field = document.activeElement;
@@ -39,12 +57,13 @@ function insertCaption(nonce, text) {
 async function registerEditor(info, tab) {
   const platform = Object.keys(compose).find(key => new URL(compose[key]).origin === new URL(info.pageUrl).origin);
   if (!platform || info.frameId) return;
+  const identity = await activeSession();
   const nonce = crypto.randomUUID();
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id }, func: markEditor, args: [nonce],
   });
   if (!result.result) throw Error('Select an empty editor.');
-  const key = 'editor-' + platform;
+  const key = privateKey(identity, 'editor-' + platform);
   const previous = (await chrome.storage.session.get(key))[key];
   if (previous) await chrome.action.setBadgeText({ tabId: previous.tabId, text: '' }).catch(() => {});
   await chrome.storage.session.set({ [key]: {
@@ -54,13 +73,13 @@ async function registerEditor(info, tab) {
   await chrome.action.setBadgeText({ tabId: tab.id, text: '✓' });
 }
 
-async function fillEditors({ platforms, text }) {
+async function fillEditors({ platforms, text }, identity) {
   if (typeof text !== 'string' || !text.trim() || text.length > 10000) throw Error('Check the caption.');
   const filled = [];
   const missed = [];
   for (const platform of new Set(platforms)) {
     if (!Object.hasOwn(compose, platform)) continue;
-    const key = 'editor-' + platform;
+    const key = privateKey(identity, 'editor-' + platform);
     const editor = (await chrome.storage.session.get(key))[key];
     let success = false;
     if (editor) {
@@ -103,6 +122,7 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (tab.incognito) return;
   if (info.menuItemId === 'target') {
     registerEditor(info, tab).catch(() => chrome.action.setBadgeText({ tabId: tab.id, text: '!' }));
     return;
@@ -111,9 +131,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const source = new URL(info.pageUrl);
   if (!Object.values(inbox).some(url => new URL(url).origin === source.origin)) return;
   chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-  chrome.storage.session.set({ ['clip-' + crypto.randomUUID()]: {
+  activeSession().then(identity => chrome.storage.session.set({ [privateKey(identity, 'clip-' + crypto.randomUUID())]: {
     text: info.selectionText.slice(0, 5000), url: source.href, time: Date.now(),
-  } });
+  } })).catch(() => chrome.action.setBadgeText({ tabId: tab.id, text: '!' }));
 });
 
 async function arm() {
@@ -151,9 +171,13 @@ chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'due') schedule(
 chrome.runtime.onStartup.addListener(() => schedule());
 chrome.notifications.onClicked.addListener(() => chrome.tabs.create({ url: studio + '/#calendar' }));
 
-async function handle({ action, data }) {
-  if (action === 'schedule') return schedule(data);
-  if (action === 'fill') return fillEditors(data);
+async function handle({ action, data }, tabId) {
+  const identity = await verify(tabId);
+  if (action === 'schedule') {
+    if (data.owner !== identity.owner) throw Error('Workspace changed. Reload Poppy.');
+    return schedule({ owner: identity.owner, times: data.times });
+  }
+  if (action === 'fill') return fillEditors(data, identity);
   const destinations = action === 'compose' ? compose : inbox;
   const platforms = [...new Set(data.platforms)];
   if (!platforms.length || platforms.some(key => typeof key !== 'string' || !Object.hasOwn(destinations, key))) {
@@ -161,7 +185,7 @@ async function handle({ action, data }) {
   }
   if (action === 'compose') {
     if (!data.text?.trim() || data.text.length > 10000) throw Error('Check the caption.');
-    await chrome.storage.session.set({ caption: data.text });
+    await chrome.storage.session.set({ [privateKey(identity, 'caption')]: data.text });
   }
   const opened = await Promise.allSettled(platforms.map(key => chrome.tabs.create({ url: destinations[key], active: false })));
   const count = opened.filter(result => result.status === 'fulfilled').length;
@@ -169,7 +193,16 @@ async function handle({ action, data }) {
   return { count };
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.origin !== studio || !['schedule', 'compose', 'inbox', 'fill'].includes(message.action)) return;
-  handle(message).then(value => respond({ value }), error => respond({ error: error.message }));
+  if (message.action === 'panelSession' && sender.url === chrome.runtime.getURL('panel.html')) {
+    activeSession().then(identity => respond(privateKey(identity, '')), () => respond(null));
+    return true;
+  }
+  if (sender.origin !== studio || !sender.tab || sender.tab.incognito || sender.frameId !== 0) return;
+  if (message.action === 'workspaceChanged') {
+    chrome.runtime.sendMessage({ action: 'lockPanel' }).catch(() => {});
+    return;
+  }
+  if (!['schedule', 'compose', 'inbox', 'fill'].includes(message.action)) return;
+  handle(message, sender.tab.id).then(value => respond({ value }), error => respond({ error: error.message }));
   return true;
 });

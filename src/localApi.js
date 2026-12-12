@@ -120,6 +120,10 @@ export async function localApi(request) {
       return json({ ok: true }, 200, headers);
     }
     if (!user) return json({ error: 'Sign in to your workspace.', code: 'unauthenticated' }, 401);
+    if (p === '/api/auth/companion' && request.method === 'GET') {
+      // A storage namespace only. Never return the cookie or its database lookup key.
+      return json({ owner: user.id, scope: hash('companion:' + sessionToken) });
+    }
     if (p === '/api/auth/me') return json({ user: publicUser(user) });
     if (p === '/api/health') return json({ ok: true, mode: 'browser-assisted' });
     const match = p.match(/^\/api\/([^/]+)\/(posts|ideas|channels|messages|ai|jobs)(?:\/(.*))?$/);
