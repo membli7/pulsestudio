@@ -18,6 +18,16 @@ Tests used in-memory workspace databases or disposable fixtures. Browser posting
 
 ## Open findings and release blockers
 
+### Implementation update: companion architecture (12 December 2026)
+
+**Certain:** the owner selected the user's own browser/companion. Explicit `POPPY_PUBLISHING_MODE=companion` now rejects managed-browser status/open/prepare/confirm/close routes and skips worker cleanup on logout/account removal. Authentication responses carry the mode so the composer and settings omit managed-browser controls. Invalid configured modes fail startup; unset mode preserves legacy local behavior. Existing environment files and profiles were not changed.
+
+The extension package builder accepts one HTTPS studio origin (or the fixed local development origin), includes only listed extension assets and rejects wildcard/credential/path/query/fragment configuration. Chrome hostname permissions are paired with exact runtime origin checks, including port. Social cookies stay in the user's browser; final approval is the user's click in the actual platform tab. No automatic or independently verified publication is claimed.
+
+**Verified:** all 56 unit/API tests passed, including companion API guards and package validation. Fresh production build passed into `.work/companion-build-current` with the existing large-chunk warning. A real Chromium test using intercepted HTTPS pages passed session verification, wrong-port rejection, logout locking and second-account isolation. A separate Chromium test against the fresh build/in-memory API passed companion-mode settings/composer controls and draft saving. Initial sandbox attempts could not spawn processes; approved execution completed. The existing VM-based companion regression was updated to load the shared extension configuration.
+
+**Still open:** public backend access, HTTPS cookies/proxy policy, extension distribution, live social sign-in/editor filling/submission, and hosted acceptance. These changes partially address P1; they do not close its release gate or the remaining findings below. No public deployment or real social post was made.
+
 ### P1 — Hosted access and companion integration are not implemented
 
 **Certain; deployment blocker.** `scripts/start-local-server.mjs:133` binds to `127.0.0.1`. `src/localApi.js:44-48` rejects non-loopback hosts and allows only the request origin plus two local development origins. An isolated request to `https://poppy.example.test/api/auth/config` returns **403**. The request adapter constructs HTTP URLs from the Host header and has no explicit trusted-proxy/public-origin configuration.

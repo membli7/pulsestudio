@@ -26,11 +26,13 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 ## 1. Critical — Implement the hosted browser workflow
 
-**Status: open; certain architecture blocker.** The active worker launches headed Chromium on the server. No remote user interaction path exists, and the companion connects only to localhost.
+**Status: partially implemented, 12 December 2026.** The owner selected the user's own browser with the Poppy companion. `POPPY_PUBLISHING_MODE=companion` disables managed-browser API actions and presents manual platform review/submission instructions. A package builder configures the extension for one exact HTTPS studio origin; the source extension retains local development support. Authentication/workspace data stay on the Poppy server; social sessions and final submission stay on the user's device. Existing installations without a mode setting retain the legacy local-browser workflow.
 
-- Decide how users will sign in to social accounts and review posts: their own browser/companion, an interactive remote browser, or supported platform APIs.
-- Replace the current assumption that users can interact with browser windows opened on the server machine.
-- Define where authentication, workspace storage, browser profiles and publishing workers run.
+- Selected: users sign in, review the destination/account/media/audience, and submit directly in their own platform tabs. The companion opens tabs and fills explicitly selected empty editors. It does not verify manual publication or dispatch reminders.
+- Implemented: explicit companion mode, backend managed-browser guards, mode-aware interface and origin-specific extension packaging.
+- Remaining: secure public access/authentication (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. No hosted backend or live social publication was verified.
+
+**Verification:** 56 unit/API tests passed; production build passed into `.work/companion-build-current`; real Chromium synthetic HTTPS extension test passed for session checks, logout locking, account isolation and wrong-port rejection; companion UI test passed against the fresh build and isolated in-memory API. The API still rejects public hosts, so this gate is not complete.
 
 **Completion gate:** a hosted user can securely sign in, prepare content, review the actual destination and approve publication through the chosen architecture.
 

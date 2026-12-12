@@ -12,6 +12,26 @@ The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, 
 
 ## Backend process architecture
 
+### Selected hosted architecture: browser companion
+
+The hosted design uses each user's own Chrome/Edge browser and the Poppy companion. Authentication and workspace SQLite data remain on the Poppy server. Social sign-in cookies and browser profiles stay on the user's device. The companion checks the authenticated Poppy tab, opens platform tabs and fills explicitly selected empty editors. Users attach media, review the actual destination/account/audience and click the platform's publish button themselves. This workflow does not create a verified publishing receipt, and reminders do not dispatch posts.
+
+Set `POPPY_PUBLISHING_MODE=companion` in the server environment and restart to use this interface and disable managed-browser API actions. `.env.example` recommends this mode. Existing installations without the setting retain `local-browser`; invalid values fail server startup. No existing `.env`, browser profiles or account data are migrated by this change.
+
+Build an extension package for your intended studio origin:
+
+```powershell
+node scripts/build-companion.mjs https://your-studio.example
+```
+
+Load `.work/companion-package` as an unpacked extension in Chrome/Edge. The package grants access to that hostname only and checks the exact origin, including port, at runtime. It rejects wildcard hosts, non-HTTPS hosted addresses and URLs containing credentials, paths, queries or fragments. Keep a signed-in studio tab open. For local testing use `http://127.0.0.1:8787`, or load the source `extension` folder directly. Install only one studio package per browser profile to avoid competing bridges. Extension-store distribution is not implemented.
+
+**This is an architecture implementation step, not a hosted release.** The active API still rejects public hosts. Public HTTPS access, secure cookies, trusted proxy configuration, exclusive storage ownership, deployment and live provider acceptance remain open in `PRODUCTION_READINESS_PLAN.md`. The synthetic HTTPS extension test does not establish that the backend works publicly.
+
+Companion checks: `npm test`, `node --test tests/companion-browser.mjs`, and `node --test tests/companion-ui.mjs` after building. The UI test reads `dist` by default; set `POPPY_TEST_BUILD_DIR` to test a separate build directory. Tests use synthetic pages or in-memory databases and do not publish to live platforms.
+
+### Legacy local-browser mode
+
 The backend now has two Node.js processes:
 
 - **API process** (`scripts/start-local-server.mjs` / `src/localApi.js`): authentication, authorization, SQLite storage, static assets, and the optional AI proxy.
