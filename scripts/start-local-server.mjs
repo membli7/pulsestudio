@@ -6,8 +6,10 @@ import worker from '../worker/index.js';
 import { browserWorkflow } from '../src/posting/browserWorkerClient.js';
 import { localApi } from '../src/localApi.js';
 import { publishingMode } from '../src/posting/publishingMode.js';
+import { hostingConfig, requestContext } from '../src/auth/hosting.js';
 try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 publishingMode(); // Reject a misspelled mode before accepting requests.
+const config = hostingConfig();
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distRoot = path.resolve(projectRoot, 'dist');
@@ -104,13 +106,12 @@ function webHeaders(incoming) {
   return headers;
 }
 
-async function toWebRequest(incoming, port) {
-  const host = incoming.headers.host || `127.0.0.1:${port}`;
+async function toWebRequest(incoming, url) {
   const method = incoming.method || 'GET';
   const headers = webHeaders(incoming);
   const hasBody = !['GET', 'HEAD'].includes(method.toUpperCase());
   const body = hasBody ? await readIncomingBody(incoming) : undefined;
-  return new Request(`http://${host}${incoming.url || '/'}`, {
+  return new Request(url, {
     method,
     headers,
     ...(body?.length ? { body } : {}),
@@ -120,6 +121,7 @@ async function toWebRequest(incoming, port) {
 function sendResponse(nodeResponse, webResponse) {
   nodeResponse.statusCode = webResponse.status;
   for (const [name, value] of webResponse.headers) nodeResponse.setHeader(name, value);
+  if (config.origin) nodeResponse.setHeader('Strict-Transport-Security', 'max-age=31536000');
   if (nodeResponse.req.method === 'HEAD' || !webResponse.body) {
     nodeResponse.end();
     return;
@@ -132,7 +134,7 @@ function sendResponse(nodeResponse, webResponse) {
 
 const portValue = Number(process.env.POPPY_PORT || defaultPort);
 const port = Number.isInteger(portValue) && portValue > 0 && portValue <= 65_535 ? portValue : defaultPort;
-const host = '127.0.0.1';
+const host = config.bindHost;
 let actualPort = port;
 
 // Default local conversations (seeded)
@@ -145,14 +147,13 @@ const environment = {
 
 const server = createServer(async (incoming, outgoing) => {
   try {
-    const request = await toWebRequest(incoming, actualPort);
-    // Use the socket peer, never client-supplied forwarding headers. Hosted
-    // reverse proxies need an explicit trusted-proxy policy before deployment.
-    const result = await localApi(request, { clientAddress: incoming.socket.remoteAddress || 'unknown' }) || await worker.fetch(request, environment);
+    const context = requestContext(incoming, config);
+    const request = await toWebRequest(incoming, context.url);
+    const result = await localApi(request, { clientAddress: context.clientAddress, config }) || await worker.fetch(request, environment);
     sendResponse(outgoing, result);
   } catch (error) {
-    if (error?.statusCode === 413) {
-      sendResponse(outgoing, errorResponse('Request is too large.', 413, 'request_too_large'));
+    if ([400, 403, 413].includes(error?.statusCode)) {
+      sendResponse(outgoing, errorResponse(error.message, error.statusCode, 'request_rejected'));
       return;
     }
     console.error('Poppy local request failed.');
@@ -167,13 +168,13 @@ let fallbackAttempted = false;
 server.once('listening', () => {
   const address = server.address();
   if (address && typeof address === 'object') actualPort = address.port;
-  console.log(`Poppy is running locally at http://${host}:${actualPort}`);
-  console.log('Running in local-only mode (no external Buffer key required)');
+  console.log(config.origin ? `Poppy is serving ${config.origin} through its trusted HTTPS proxy.` : `Poppy is running locally at http://${host}:${actualPort}`);
+  console.log(config.origin ? 'Hosted companion mode; one API process per data directory.' : 'Running in local-only mode (no external Buffer key required)');
   // Start Playwright post scheduler for automated scheduled posts
   // Browser-assisted reminders never submit content automatically.
 });
 server.on('error', (error) => {
-  if (error?.code === 'EADDRINUSE' && !fallbackAttempted) {
+  if (!config.origin && error?.code === 'EADDRINUSE' && !fallbackAttempted) {
     fallbackAttempted = true;
     console.warn(`Port ${port} is already in use; trying an available localhost port instead.`);
     server.listen(0, host);

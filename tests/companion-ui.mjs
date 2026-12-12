@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { localApi } from '../src/localApi.js';
+import { hostingConfig } from '../src/auth/hosting.js';
 process.env.POPPY_TEST_MEMORY_DB = '1';
 process.env.POPPY_PUBLISHING_MODE = 'companion';
+const studioOrigin = process.env.POPPY_TEST_PUBLIC_ORIGIN || 'http://127.0.0.1:8787';
+const config = hostingConfig(studioOrigin.startsWith('https:') ? {
+  POPPY_PUBLIC_ORIGIN: studioOrigin, POPPY_TRUSTED_PROXIES: '127.0.0.1', POPPY_PUBLISHING_MODE: 'companion',
+} : {});
 
 test('companion interface replaces managed-browser controls in composer and settings', { timeout: 30000 }, async () => {
   const browser = await chromium.launch({ headless: true });
@@ -14,21 +19,28 @@ test('companion interface replaces managed-browser controls in composer and sett
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
-      if (url.origin !== 'http://127.0.0.1:8787') return route.abort();
+      if (url.origin !== studioOrigin) return route.abort();
       if (url.pathname.startsWith('/api/')) {
-        const response = await localApi(new Request(request.url(), { method: request.method(), headers: await request.allHeaders(), body: request.postData() || undefined }));
+        const response = await localApi(new Request(request.url(), { method: request.method(), headers: await request.allHeaders(), body: request.postData() || undefined }), { config });
         return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
       }
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       if (!/^(index\.html|assets\/[\w.-]+|manifest\.webmanifest|favicon\.svg)$/.test(file)) return route.abort();
       return route.fulfill({ path: path.resolve(process.env.POPPY_TEST_BUILD_DIR || 'dist', file) });
     });
-    await page.goto('http://127.0.0.1:8787');
+    await page.goto(studioOrigin);
     await page.getByRole('button', { name: 'New here? Create an account' }).click();
     await page.getByLabel('Email', { exact: true }).fill('companion-ui@example.test');
     await page.getByLabel('Password', { exact: true }).fill('synthetic long password');
     await page.getByRole('button', { name: 'Create account', exact: true }).click();
     await page.locator('[data-poppy-owner]').waitFor();
+    if (config.origin) {
+      const session = (await page.context().cookies()).find(cookie => cookie.name === 'poppy_session');
+      assert.equal(session.secure, true);
+      assert.equal(session.httpOnly, true);
+      assert.equal(session.sameSite, 'Lax');
+      assert.equal(await page.evaluate(() => document.cookie.includes('poppy_session')), false);
+    }
     assert.equal(await page.evaluate(async () => (await fetch('/api/default/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: 'x', handle: '@review' }) })).status), 201);
     await page.reload();
     await page.locator('#nav-settings').click();
@@ -43,6 +55,10 @@ test('companion interface replaces managed-browser controls in composer and sett
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await page.getByRole('heading', { name: 'Calendar & drafts' }).waitFor();
     assert.equal(await page.locator('.schedule-card').count(), 1);
+    assert.equal(await page.evaluate(async () => (await fetch('/api/auth/logout', { method: 'POST' })).status), 200);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+    assert.equal((await page.context().cookies()).some(cookie => cookie.name === 'poppy_session'), false);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

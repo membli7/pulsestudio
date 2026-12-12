@@ -265,6 +265,22 @@ async function handleApi(request, env, url) {
   return jsonResponse({ error: 'This Poppy API route is not available.' }, 404);
 }
 
+// Internal Node API entry: the caller has already authenticated the workspace
+// and validated its origin. This does not change the standalone worker policy.
+export async function authenticatedAi(request) {
+  try {
+    const pathname = new URL(request.url).pathname;
+    if (request.method === 'POST' && pathname === '/api/ai/image') return await handleAiImage(request);
+    if (request.method === 'POST' && pathname === '/api/ai/text') return await handleAiText(request);
+    return jsonResponse({ error: 'This AI route is not available.' }, 404);
+  } catch (error) {
+    if (!(error instanceof ApiError)) return jsonResponse({ error: 'Poppy could not complete the request.', code: 'internal_error' }, 500);
+    const response = jsonResponse({ error: error.message, code: error.code, ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) }, error.status);
+    if (error.retryAfter) response.headers.set('Retry-After', String(error.retryAfter));
+    return response;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);

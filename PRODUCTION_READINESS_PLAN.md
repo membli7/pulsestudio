@@ -4,9 +4,9 @@ Date: 12 December 2026 (Africa/Nairobi).
 
 Target: hosted production deployment. Updated from the code review and fresh verification of commit `7b73439` on 12 December 2026. `SECURITY_AUDIT.md` contains the earlier detailed audit; the verification below is the latest plan baseline.
 
-**Current verdict: not ready for production.** Resolve the hosted architecture first: authentication, storage and browser-session design determine the remaining implementation work. Fixing Docker alone will not make the application production-ready.
+**Current verdict: not ready for production.** Companion architecture and Stage 2 hosted authentication controls are implemented and locally verified. Public acceptance, storage ownership, deployment and recovery gates remain open. Fixing Docker alone will not make the application production-ready.
 
-## Current verification baseline
+## Earlier verification baseline (before Stage 1/2 implementation)
 
 **Certain** means inspected source/configuration or a reproduced result. **Unverified** means acceptance evidence is still missing; it does not necessarily mean the feature is broken.
 
@@ -20,7 +20,7 @@ Target: hosted production deployment. Updated from the code review and fresh ver
 | Publishing ownership reproduction | Confirmed a second service expires the first service's prepared approval | Integrity blocker remains open. |
 | Docker health probe reproduction | Unauthenticated request returned 401 | Deployment probe remains invalid. |
 
-Tests used in-memory databases or disposable fixtures. Initial test/build attempts encountered sandbox `spawn EPERM`; approved runs outside that sandbox succeeded. No application source or tracked tests were changed during verification. Disposable smoke helpers only redirected the server to the fresh build and, for the successful diagnostic run, corrected the Calendar selector.
+Tests used in-memory databases or disposable fixtures. Initial test/build attempts encountered sandbox `spawn EPERM`; approved runs outside that sandbox succeeded. No application source or tracked tests were changed during that baseline verification; the later Stage 1/2 implementation updates below include source and test changes. Disposable smoke helpers only redirected the server to the fresh build and, for the successful diagnostic run, corrected the Calendar selector.
 
 Public deployment, container execution, clean installation, live Google sign-in, live social publishing, live AI service operation, backup restoration and load behavior remain **unverified**. Docker and Podman were unavailable in the review environment.
 
@@ -30,24 +30,26 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 - Selected: users sign in, review the destination/account/media/audience, and submit directly in their own platform tabs. The companion opens tabs and fills explicitly selected empty editors. It does not verify manual publication or dispatch reminders.
 - Implemented: explicit companion mode, backend managed-browser guards, mode-aware interface and origin-specific extension packaging.
-- Remaining: secure public access/authentication (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. No hosted backend or live social publication was verified.
+- Remaining: public access/authentication acceptance (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. No hosted backend or live social publication was verified.
 
-**Verification:** 56 unit/API tests passed; production build passed into `.work/companion-build-current`; real Chromium synthetic HTTPS extension test passed for session checks, logout locking, account isolation and wrong-port rejection; companion UI test passed against the fresh build and isolated in-memory API. The API still rejects public hosts, so this gate is not complete.
+**Verification:** 56 unit/API tests passed; production build passed into `.work/companion-build-current`; real Chromium synthetic HTTPS extension test passed for session checks, logout locking, account isolation and wrong-port rejection; companion UI test passed against the fresh build and isolated in-memory API. Stage 2 now implements explicit hosted access configuration, but public deployment and hosted acceptance remain unverified, so this gate is not complete.
 
 **Completion gate:** a hosted user can securely sign in, prepare content, review the actual destination and approve publication through the chosen architecture.
 
 ## 2. Critical — Secure public access and authentication
 
-**Status: partially implemented.** Public API hostnames are still rejected, the server binds to loopback, and session/OAuth cookies lack `Secure`.
+**Status: code implemented and locally verified, 12 December 2026; public-deployment acceptance remains open.** Hosted mode requires an exact `POPPY_PUBLIC_ORIGIN`, explicit `POPPY_TRUSTED_PROXIES`, and companion publishing. `POPPY_HOST` configures binding; local mode still defaults to loopback.
 
-- Implement the production HTTPS domain, exact origin validation and trusted-proxy configuration.
-- Set `Secure` session and OAuth cookies for hosted use.
-- Account/client login limits are implemented for a single API process: 20 attempts per client/account and 100 per client per minute, with bounded counter storage and `Retry-After`. Complete trusted-proxy client identification and shared counters if multiple API processes are deployed.
-- Verify authentication, CSRF/origin protection and tenant isolation through the public deployment.
+- Implemented: exact HTTPS origin validation, startup configuration checks, and one TLS-terminating proxy with exact socket-IP trust. The proxy must overwrite Host, X-Forwarded-Proto and X-Forwarded-For; ambiguous forwarding chains and direct untrusted peers are rejected.
+- Implemented: Secure session/OAuth cookies and HSTS responses in hosted mode. State-changing requests require matching Origin or Referer; foreign/null origins and cross-site writes are rejected.
+- Verified: client/account login limits use the validated forwarded client IP. The running-server regression proves one client's blocked login does not block another client or another account's remaining quota. Counters remain bounded and process-local, with Retry-After; shared counters are required before multiple API processes are supported.
+- Verified: hosted password sign-in/logout, workspace isolation, mocked Google PKCE/state/replay handling, and authenticated AI routing. Real Google sign-in remains unverified.
 
-**Completion gate:** public-domain access works securely, one client's failed logins cannot block every user, and users cannot access another workspace.
+**Verification:** 63 unit/API/process tests passed, including seven new hosted regressions. Production build passed into `.work/stage2-build` with the existing large-chunk warning. Real Chromium against the fresh build on an intercepted synthetic HTTPS origin passed sign-in, Secure/HttpOnly/SameSite cookie checks, companion controls, draft saving and logout. The separate running-server check exercised the actual HTTP adapter with synthetic proxy headers. Tests used in-memory databases or disposable fixtures. Initial sandbox process spawning failed with EPERM; approved runs completed.
 
-**Implementation progress (12 December 2026):** removed the process-wide login bucket. The Node entry point supplies the socket peer address and does not trust incoming forwarding headers. All 54 unit/API tests pass, including four new limiter regressions. Hosted HTTPS, cookies, proxy configuration and public-deployment checks remain open; this priority is not complete.
+**Remaining:** configure the real domain, TLS proxy and network restrictions; repeat authentication, origin/proxy spoofing, client throttling and tenant-isolation acceptance through that deployment. Public DNS/certificates/proxy operation and live OAuth were not verified. No public deployment, existing `.env` change or account-data migration was performed.
+
+**Completion gate:** public-domain access works securely, one client's failed logins cannot block every user, and users cannot access another workspace. Local checks do not close this public acceptance gate.
 
 ## 3. High — Protect publishing state from concurrent servers
 
@@ -61,7 +63,7 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 ## 4. High — Produce a working deployment artifact
 
-**Status: open.** The Dockerfile uses Node 20 while the project recommends Node 24. Production-only installation omits Playwright, which is currently supplied through a development dependency. Chromium/system dependencies and browser interaction are not provisioned. The configured health URL returns 401 without authentication, and `curl` is not explicitly installed. Loopback binding prevents normal published-port access. Non-root storage permissions and browser-profile persistence remain unverified.
+**Status: open.** The Dockerfile uses Node 20 while the project recommends Node 24. Production-only installation omits Playwright, which is currently supplied through a development dependency. Chromium/system dependencies and browser interaction are not provisioned. The configured health URL returns 401 without authentication, and `curl` is not explicitly installed. Binding is now configurable in hosted mode; actual proxy/container networking remains unverified. Non-root storage permissions and browser-profile persistence remain unverified.
 
 - Update the Docker runtime to a supported version and include required runtime dependencies.
 - Provision persistent writable storage with appropriate non-root permissions.

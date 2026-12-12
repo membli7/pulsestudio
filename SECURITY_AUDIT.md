@@ -26,29 +26,29 @@ The extension package builder accepts one HTTPS studio origin (or the fixed loca
 
 **Verified:** all 56 unit/API tests passed, including companion API guards and package validation. Fresh production build passed into `.work/companion-build-current` with the existing large-chunk warning. A real Chromium test using intercepted HTTPS pages passed session verification, wrong-port rejection, logout locking and second-account isolation. A separate Chromium test against the fresh build/in-memory API passed companion-mode settings/composer controls and draft saving. Initial sandbox attempts could not spawn processes; approved execution completed. The existing VM-based companion regression was updated to load the shared extension configuration.
 
-**Still open:** public backend access, HTTPS cookies/proxy policy, extension distribution, live social sign-in/editor filling/submission, and hosted acceptance. These changes partially address P1; they do not close its release gate or the remaining findings below. No public deployment or real social post was made.
+**Update:** public backend access configuration and HTTPS cookie/proxy policy are now implemented under P2 below. Extension distribution, live social sign-in/editor filling/submission, and hosted acceptance remain open. These changes partially address P1; they do not close its release gate or the remaining findings below. No public deployment or real social post was made.
 
-### P1 — Hosted access and companion integration are not implemented
+### P1 — Hosted access and companion acceptance remain incomplete
 
-**Certain; deployment blocker.** `scripts/start-local-server.mjs:133` binds to `127.0.0.1`. `src/localApi.js:44-48` rejects non-loopback hosts and allows only the request origin plus two local development origins. An isolated request to `https://poppy.example.test/api/auth/config` returns **403**. The request adapter constructs HTTP URLs from the Host header and has no explicit trusted-proxy/public-origin configuration.
+**Certain:** the companion architecture and configurable hosted Node access are implemented. `src/auth/hosting.js` validates an exact public HTTPS origin, explicit proxy IPs and companion mode at startup. `scripts/start-local-server.mjs` enforces the proxy policy before serving API or static requests. It supports configurable binding and refuses port fallback in hosted mode. The origin-specific companion package is available; final platform review/submission stays in the user's own browser.
 
-`worker/index.js` also rejects public API hosts. `wrangler.jsonc` points to that worker, which does not implement the Node authentication/workspace database service. Deploying those assets is not a complete backend deployment.
+The standalone Cloudflare worker remains local-only and does not implement the authenticated Node backend. Extension distribution, deployment packaging, real social editor/sign-in/submission and public-domain acceptance remain unverified.
 
-`extension/manifest.json`, `extension/bridge.js:1` and `extension/worker.js:1-14` restrict the companion to `http://127.0.0.1:8787`. The browser worker launches headed Chromium on the server (`src/posting/browserWorkflow.js:19-20`); hosted users have no implemented remote interface for signing in and reviewing that browser. Host binding changes alone cannot provide that workflow.
+**Required:** configure and verify the actual TLS proxy, public origin and network restrictions; complete hosted companion acceptance. See the current README for the one-proxy configuration contract. Merely setting a bind address does not establish readiness.
 
-**Required:** define the hosted topology, public HTTPS origin, trusted proxy behavior and browser ownership model. Implement exact production origin checks, hosted companion integration and either a secure interactive browser delivery mechanism or a different supported publishing integration. Update the README to the implemented hosted architecture when that work is complete. Do not merely remove origin checks.
+### P2 — Hosted authentication implemented; deployment acceptance remains open
 
-### P2 — Authentication controls assume one local installation
+**Certain; implementation update, 12 December 2026:** hosted session and OAuth cookies now have Secure in addition to HttpOnly and SameSite=Lax. Hosted responses set HSTS. API writes require exact-origin Origin or Referer evidence, with cross-site writes rejected. Hosted Google configuration rejects missing credentials or a callback different from the public origin's `/api/auth/google/callback`.
 
-**Partially remediated, 12 December 2026 (working-tree changes after the reviewed commit).** The original process-wide login bucket has been replaced by `src/auth/loginLimiter.js`: 20 attempts per client/account and 100 per client per minute. Counter storage is capped at 20,000 entries and throttled responses include `Retry-After`. The active Node server supplies the socket peer address; request forwarding headers cannot override it. Regressions verify that a blocked account does not consume other accounts' remaining quota, a separate client is unaffected, rotating accounts encounters the client limit, and counters expire without unbounded growth. All **54 unit/API tests pass** after this change.
+Only explicitly configured proxy socket IPs can forward hosted requests. Host must match the public origin, X-Forwarded-Proto must be HTTPS, and X-Forwarded-For must contain exactly one literal client IP. The proxy must overwrite these headers from trusted connection information; append-style chains are rejected. Incoming Forwarded/X-Forwarded-Host headers cannot choose the origin or client identity. Local mode continues to ignore forwarding headers.
 
-**Remaining hosted availability risk:** counters are still process-local and reset on restart. Behind a reverse proxy, clients currently share the proxy socket address until a trusted-proxy policy is implemented. Distributed counters, deployment-specific limits and overload testing remain necessary before hosted release. At counter capacity, new identities are denied until entries expire; this bounded-memory fallback is not proof of resistance to distributed denial of service.
+The existing limiter allows 20 attempts per client/account and 100 per client per minute, with 20,000 maximum entries and Retry-After. A running-server regression verifies that a throttled client/account does not consume another client's quota or the remaining quota of another account. **Remaining:** limits are process-local and reset on restart; shared counters are necessary before deploying multiple API processes. Multi-hop proxies/CDNs are not supported by this policy. Distributed abuse and overload resistance have not been established.
 
-**Certain; medium hosted session-hardening gap.** The session and OAuth cookies lack `Secure` (`src/localApi.js:13,58`). HttpOnly and SameSite=Lax are present, but HTTPS-only cookie delivery is not enforced by the application. TLS termination and HSTS were not inspected in any deployed environment. This is not a demonstrated network interception attack.
+**Fresh verification:** all **63 unit/API/process tests passed**, including seven hosted regressions for unsafe configuration, proxy/header spoofing, CSRF, secure sessions, tenant isolation, mocked OAuth and authenticated AI. A production build into `.work/stage2-build` passed with the existing large-chunk warning. A real Chromium test on an intercepted synthetic HTTPS origin passed Secure/HttpOnly/SameSite cookie checks, sign-in, companion controls, draft saving and logout against that build. The separate running-server test used synthetic proxy headers over loopback HTTP. Tests used memory databases/disposable fixtures; initial sandbox EPERM was resolved by approved execution outside process restrictions.
 
-Password recovery, password changes and an all-sessions revocation interface are absent from the reviewed active API. Password registration treats email as an unverified identifier, as the current README acknowledges. These are lifecycle gaps, not evidence that password authentication can be bypassed.
+**Not verified:** actual public DNS, TLS certificates, proxy configuration/network isolation, public authentication/tenant isolation and live Google sign-in. No public deployment, existing `.env` edit, account-data migration or credential change was performed. Stage 2's implementation is locally verified; its public acceptance gate is still open.
 
-**Required:** shared, bounded abuse controls appropriate to account and client identity, trusted proxy handling, HTTPS-only cookies and tested CSRF/origin behavior. Define account recovery, identity verification and session revocation before offering hosted accounts.
+Password recovery/change, email verification and an all-sessions revocation interface remain Stage 5 work. They are not added by these hosted transport/authentication changes.
 
 ### P3 — Multiple API instances can mutate each other's publishing state
 
@@ -66,14 +66,14 @@ An isolated reproduction created a prepared approval with one `PublishingJobs` i
 - Runtime installation uses `npm ci --omit=dev`, but `playwright` is supplied through the development dependency `@playwright/test`. `npm ls playwright --omit=dev` returns an empty tree. The active browser worker dynamically imports `playwright`.
 - Chromium installation, browser system dependencies and a usable hosted display/review path are absent. [Playwright's Docker documentation](https://playwright.dev/docs/docker) identifies the browser and system dependency requirements.
 - The health check calls `/api/default/health` without authentication. The active API returns **401**, reproduced in isolation. `curl` is not explicitly installed in this Dockerfile either.
-- Loopback binding inside a container does not provide normal access through published container ports.
+- Hosted binding is now configurable with `POPPY_HOST`; actual container/proxy networking remains unverified.
 - The Dockerfile does not explicitly create and assign ownership of `/app/data` and `/app/.work` before switching to `USER app`. The browser profiles also lack a declared persistence volume. **Likely:** permission/persistence failures under a conventional deployment; actual volume configuration was not available to test.
 
 **Required:** use a supported runtime, declare runtime browser dependencies, provide a suitable browser architecture, provision writable persistent storage and implement an appropriate health probe. Build and start the actual image, check health/restart behavior, and verify volume permissions under its non-root user. Docker and Podman were unavailable; no container build or image vulnerability scan was performed.
 
 ### P5 — Hosted resource limits and recovery evidence are incomplete
 
-**Certain source gaps; medium availability risk when publicly exposed.** Authentication is rate-limited globally, but authenticated CRUD/AI operations have no per-user quotas or general request limiter in the active API. Posts/ideas/channels list endpoints fetch every row (`src/localApi.js:216-218`), and `src/db.js:41-50,127` caches workspace connections without eviction. AI responses are fully buffered before output truncation (`worker/index.js:180,218`). Large saved images and repeated requests can grow storage and memory; no exhaustion/load test was run.
+**Certain source gaps; medium availability risk when publicly exposed.** Authentication has bounded per-client/account limits, but authenticated CRUD/AI operations have no per-user quotas or general request limiter in the active API. Posts/ideas/channels list endpoints fetch every row (`src/localApi.js:216-218`), and `src/db.js:41-50,127` caches workspace connections without eviction. AI responses are fully buffered before output truncation (`worker/index.js:180,218`). Large saved images and repeated requests can grow storage and memory; no exhaustion/load test was run.
 
 Existing controls include an 8 MB inbound request limit, upstream timeouts, four browser contexts and bounded worker requests. These help but do not bound aggregate account/storage/request growth.
 
@@ -110,7 +110,7 @@ Historical secret exposure still needs an owner decision: determine whether old 
 - Browser IPC uses a restricted environment and bounded requests. Crash tests show login/draft operations remain available after browser-worker failure. This is process isolation, not an OS sandbox.
 - Static responses set CSP and frame protections. Reviewed rendering did not reveal a confirmed direct HTML injection exploit; this is not exhaustive XSS assurance.
 
-## Fresh verification results
+## Earlier verification results (before companion and Stage 2 changes)
 
 | Check | Result | Limit |
 | --- | --- | --- |
@@ -133,4 +133,4 @@ The first combined browser run also passed the original companion test against `
 4. Repair and complete end-to-end checks; add maintained release automation, clean-install verification, load/restore checks and controlled provider acceptance.
 5. Close historical credential-exposure questions and establish operational monitoring, backups and account/session lifecycle procedures.
 
-Audit changes: this report plus ignored disposable audit checks/fixtures. Application source and deployment configuration were not changed. The build regenerated local assets; its tracked HTML change was restored to the pre-audit revision. No commit or deployment was made.
+Original audit changes: this report plus ignored disposable audit checks/fixtures. Application source and deployment configuration were not changed in that original review; subsequent companion and Stage 2 source/test changes are recorded above. The build regenerated local assets; its tracked HTML change was restored to the pre-audit revision. No commit or deployment was made.

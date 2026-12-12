@@ -6,13 +6,14 @@ import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
 import { LoginLimiter } from './auth/loginLimiter.js';
 import { publishingMode } from './posting/publishingMode.js';
+import { hostingConfig, validateApiRequest } from './auth/hosting.js';
 
 const publishingJobs = new PublishingJobs(browserWorkflow);
 const scrypt = promisify(scryptCallback);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const token = () => randomBytes(32).toString('hex');
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...headers } });
-const cookie = (value, age = 604800) => `poppy_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}`;
+const cookie = (value, config, age = 604800) => `poppy_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${config.origin ? '; Secure' : ''}`;
 const cookies = (request) => Object.fromEntries((request.headers.get('cookie') || '').split(';').map(s => s.trim().split('=')));
 const loginLimiter = new LoginLimiter();
 function authDb() {
@@ -23,11 +24,11 @@ function authDb() {
   return db;
 }
 const publicUser = (user) => ({ id: user.id, email: user.email, publishingMode: publishingMode() });
-function sessionResponse(db, user, redirect = false) {
+function sessionResponse(db, user, config, redirect = false) {
   const secret = token();
   db.prepare('DELETE FROM login_sessions WHERE expires < ?').run(Date.now());
   db.prepare('INSERT INTO login_sessions VALUES (?, ?, ?)').run(hash(secret), user.id, Date.now() + 604800000);
-  return redirect ? new Response(null, { status: 302, headers: { Location: '/', 'Set-Cookie': cookie(secret), 'Cache-Control': 'no-store' } }) : json({ user: publicUser(user) }, 200, { 'Set-Cookie': cookie(secret) });
+  return redirect ? new Response(null, { status: 302, headers: { Location: '/', 'Set-Cookie': cookie(secret, config), 'Cache-Control': 'no-store' } }) : json({ user: publicUser(user) }, 200, { 'Set-Cookie': cookie(secret, config) });
 }
 function normalize(row) {
   return { ...row, imageUrl: row.image_url || '', channelId: row.channel_id || '', dueAt: row.due_at, createdAt: row.created_at, isLocalDraft: row.status === 'draft' };
@@ -39,15 +40,11 @@ async function bodyOf(request) {
 function text(value, max = 10000) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
 
 // This is the local Node entry point. Never accept a workspace id as authorization.
-export async function localApi(request, { clientAddress = 'local' } = {}) {
+export async function localApi(request, { clientAddress = 'local', config = hostingConfig() } = {}) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/api/')) return null;
   try {
-    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return json({ error: 'Local access only.' }, 403);
-    const origin = request.headers.get('origin');
-    const allowed = new Set([url.origin, 'http://127.0.0.1:5173', 'http://localhost:5173']);
-    if (origin && !allowed.has(origin)) return json({ error: 'Origin not allowed.' }, 403);
-    if (!['GET', 'HEAD'].includes(request.method) && request.headers.get('sec-fetch-site') === 'cross-site') return json({ error: 'Cross-site request rejected.' }, 403);
+    validateApiRequest(request, config);
     const db = authDb();
     const p = url.pathname;
     const googleReady = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI);
@@ -59,7 +56,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
       db.prepare('INSERT INTO oauth_states VALUES (?, ?, ?)').run(hash(state), verifier, Date.now() + 600000);
       const target = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       target.search = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: 'code', scope: 'openid email profile', state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account' });
-      return new Response(null, { status: 302, headers: { Location: target.href, 'Set-Cookie': `poppy_oauth=${state}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600`, 'Cache-Control': 'no-store' } });
+      return new Response(null, { status: 302, headers: { Location: target.href, 'Set-Cookie': `poppy_oauth=${state}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${config.origin ? '; Secure' : ''}`, 'Cache-Control': 'no-store' } });
     }
     if (p === '/api/auth/google/callback' && request.method === 'GET') {
       const state = url.searchParams.get('state');
@@ -79,7 +76,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
         user = { id: `u-${randomBytes(16).toString('hex')}`, email: info.email.toLowerCase() };
         db.prepare('INSERT INTO accounts (id,email,google_sub) VALUES (?,?,?)').run(user.id, user.email, info.sub);
       }
-      return sessionResponse(db, user, true);
+      return sessionResponse(db, user, config, true);
     }
     if (['/api/auth/register', '/api/auth/login'].includes(p) && request.method === 'POST') {
       const body = await bodyOf(request); const email = text(body.email, 254).toLowerCase();
@@ -97,13 +94,13 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
         const derived = await scrypt(password, user?.salt || 'poppy-invalid-account', 64);
         if (!user?.password || !timingSafeEqual(derived, Buffer.from(user.password, 'hex'))) return json({ error: 'Email or password is incorrect.' }, 401);
       }
-      return sessionResponse(db, user);
+      return sessionResponse(db, user, config);
     }
     const sessionToken = cookies(request).poppy_session || '';
     const user = db.prepare('SELECT accounts.* FROM accounts JOIN login_sessions ON accounts.id = login_sessions.account_id WHERE token = ? AND expires > ?').get(hash(sessionToken), Date.now());
     if (p === '/api/auth/logout' && request.method === 'POST') {
       db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
-      const headers = { 'Set-Cookie': cookie('', 0) };
+      const headers = { 'Set-Cookie': cookie('', config, 0) };
       if (user && publishingMode() === 'local-browser') {
         // Revoke access first. A busy worker must not hold up sign-out indefinitely.
         let timer;
@@ -204,9 +201,9 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
     }
     if (resource === 'ai') {
       // Existing optional AI proxy retains validation; no social credentials are shared.
-      const { default: worker } = await import('../worker/index.js');
+      const { authenticatedAi } = await import('../worker/index.js');
       const target = new URL(request.url); target.pathname = `/api/ai/${id}`;
-      return worker.fetch(new Request(target, request), {});
+      return authenticatedAi(new Request(target, request));
     }
     if (resource === 'messages') {
       if (request.method === 'GET') return json({ conversations: [], available: false, lastChecked: null });
@@ -252,6 +249,7 @@ export async function localApi(request, { clientAddress = 'local' } = {}) {
     const row = workspace.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(itemId);
     return json({ [resource === 'ideas' ? 'idea' : resource === 'posts' ? 'post' : 'channel']: normalize(row) }, id ? 200 : 201);
   } catch (error) {
-    return json({ error: error.status ? error.message : 'Could not complete the request. Please try again.' }, error.status || 500);
+    const status = error.status || error.statusCode;
+    return json({ error: status ? error.message : 'Could not complete the request. Please try again.' }, status || 500);
   }
 }

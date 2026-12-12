@@ -8,7 +8,7 @@ Use Node 24, then `npm install` and `npm start`. Open the localhost URL printed 
 
 `npm run api` starts the same server without rebuilding. For frontend development, run that server and `npm run web:dev` in separate terminals. Vite proxies API calls to port 8787, so keep that port available for development.
 
-The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and older Playwright adapters are retained for reference. The active browser controller is `src/posting/browserWorkflow.js`. Cloudflare and Docker deployment are not supported by this local-only release.
+The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and older Playwright adapters are retained for reference. The active browser controller is `src/posting/browserWorkflow.js`. Hosted Node access can be configured as described below; public deployment acceptance and the Docker artifact remain unfinished. The standalone Cloudflare worker does not provide the authenticated backend.
 
 ## Backend process architecture
 
@@ -26,9 +26,48 @@ node scripts/build-companion.mjs https://your-studio.example
 
 Load `.work/companion-package` as an unpacked extension in Chrome/Edge. The package grants access to that hostname only and checks the exact origin, including port, at runtime. It rejects wildcard hosts, non-HTTPS hosted addresses and URLs containing credentials, paths, queries or fragments. Keep a signed-in studio tab open. For local testing use `http://127.0.0.1:8787`, or load the source `extension` folder directly. Install only one studio package per browser profile to avoid competing bridges. Extension-store distribution is not implemented.
 
-**This is an architecture implementation step, not a hosted release.** The active API still rejects public hosts. Public HTTPS access, secure cookies, trusted proxy configuration, exclusive storage ownership, deployment and live provider acceptance remain open in `PRODUCTION_READINESS_PLAN.md`. The synthetic HTTPS extension test does not establish that the backend works publicly.
+**This is an architecture implementation step, not a hosted release.** Public HTTPS origin checks, Secure cookies and explicit proxy trust are implemented in the Node server. Exclusive storage ownership, deployment and live acceptance remain open in `PRODUCTION_READINESS_PLAN.md`. Synthetic tests do not establish that a public deployment works.
 
 Companion checks: `npm test`, `node --test tests/companion-browser.mjs`, and `node --test tests/companion-ui.mjs` after building. The UI test reads `dist` by default; set `POPPY_TEST_BUILD_DIR` to test a separate build directory. Tests use synthetic pages or in-memory databases and do not publish to live platforms.
+
+### Hosted HTTPS access (single API process)
+
+Configure the Node server behind one TLS-terminating reverse proxy. Replace the example origin with your real domain; these are configuration examples, not a deployed site:
+
+```dotenv
+POPPY_PUBLIC_ORIGIN=https://studio.example.com
+POPPY_PUBLISHING_MODE=companion
+POPPY_TRUSTED_PROXIES=127.0.0.1
+POPPY_HOST=127.0.0.1
+POPPY_PORT=8787
+```
+
+The proxy must accept only the intended public hostname, terminate HTTPS with a valid certificate, redirect external HTTP to HTTPS, and overwrite these upstream headers:
+
+| Header | Required upstream value |
+| --- | --- |
+| `Host` | The public origin's host and non-default port, if any |
+| `X-Forwarded-Proto` | `https` for a request actually received over HTTPS |
+| `X-Forwarded-For` | Exactly one literal client IP, taken from the proxy's client socket |
+
+Do not copy incoming forwarding headers or append a forwarding chain. `Forwarded` and `X-Forwarded-Host` do not select an origin or client identity. Configure `POPPY_TRUSTED_PROXIES` with the proxy's exact upstream socket IPs, comma-separated; wildcard, hostname and CIDR trust are rejected. The backend rejects untrusted peers, missing/ambiguous client IPs, wrong hosts and non-HTTPS forwarding. If proxy and API are in separate containers, use the actual proxy IP, bind with `POPPY_HOST=0.0.0.0`, and restrict the backend network to that proxy. Multi-hop CDN/proxy chains require a separately designed trust policy and are not supported by this configuration.
+
+Hosted session and OAuth cookies are HttpOnly, SameSite=Lax and Secure; responses set HSTS for this host. Writes require an exact matching Origin, or an exact-origin Referer when Origin is absent. Cross-site writes are rejected. Local Vite origins are not accepted in hosted mode. These source-origin checks follow [OWASP's CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+If Google sign-in is enabled, set both credentials and register/set `GOOGLE_REDIRECT_URI=https://studio.example.com/api/auth/google/callback`. Startup rejects a mismatched redirect. Build the companion package for the same public origin. No existing `.env` or account data is changed automatically.
+
+Run exactly one API process per data directory. Login limits are 20 attempts per client/account and 100 per client per minute, with bounded process-local counters and `Retry-After`. The trusted proxy supplies the client identity, so separate clients do not share one proxy bucket. Counters reset on restart; shared counters and coordinated storage/job ownership are prerequisites for multiple API processes. Hosted startup fails on an occupied port rather than silently choosing another port.
+
+`npm test` includes hosted configuration/API security tests and a disposable running-server proxy test. To verify browser behavior against a synthetic HTTPS origin and a fresh build:
+
+```powershell
+npm run build -- --outDir .work/stage2-build
+$env:POPPY_TEST_BUILD_DIR='.work/stage2-build'
+$env:POPPY_TEST_PUBLIC_ORIGIN='https://studio.example.test'
+node --test tests/companion-ui.mjs
+```
+
+This browser test intercepts HTTPS requests; it does not test a deployed TLS certificate or real proxy. Before closing Stage 2, verify sign-in, logout, cookie attributes, rejection of spoofed proxy/origin headers, client throttling and workspace isolation through the actual public deployment. Live Google OAuth remains a separate acceptance check when enabled.
 
 ### Legacy local-browser mode
 
@@ -105,7 +144,7 @@ Profile files contain sensitive session material. They are not a custom encrypte
 
 ## Storage and reminders
 
-Each new account has a separate SQLite workspace under `data/`; session tokens are random and only their hashes are stored. Passwords use salted scrypt hashes. Session cookies are HttpOnly and SameSite=Lax. The server binds to loopback and checks request origins. This is local authentication, not an encrypted disk vault or a hosted SaaS deployment.
+Each new account has a separate SQLite workspace under `data/`; session tokens are random and only their hashes are stored. Passwords use salted scrypt hashes. Session cookies are HttpOnly and SameSite=Lax, with Secure added in hosted mode. The server defaults to loopback and checks request origins. Hosted access requires the explicit HTTPS/proxy settings above; filesystem data is not an encrypted vault.
 
 Existing `data/default.sqlite`, other old databases, browser gallery keys, and `.work/sessions` are preserved and are **not automatically assigned** to new accounts. Assigning old shared content to the first person who signs up would expose it. A deliberate migration is needed if you want that content moved.
 
