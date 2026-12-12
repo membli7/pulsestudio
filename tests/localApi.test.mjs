@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { localApi } from '../src/localApi.js';
 import { getDb } from '../src/db.js';
+import { browserWorkflow } from '../src/posting/browserWorkerClient.js';
 process.env.POPPY_TEST_MEMORY_DB = '1';
 
 async function call(path, method = 'GET', body, cookie, extra = {}) {
@@ -44,6 +45,29 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   assert.equal((await call('auth/login', 'POST', { email: 'one@example.test', password: 'wrong password long' })).status, 401);
   assert.equal((await call('auth/login', 'POST', { email: 'one@example.test', password: 'a long test password' })).status, 200);
 });
+test('logout revokes access before browser cleanup fails or stalls', async t => {
+  for (const mode of ['busy', 'stalled']) {
+    const signup = await call('auth/register', 'POST', { email: mode + '@example.test', password: 'synthetic test password' });
+    const cookie = signup.headers.get('set-cookie').split(';')[0];
+    let signalStart;
+    const started = new Promise(resolve => { signalStart = resolve; });
+    const cleanup = t.mock.method(browserWorkflow, 'closeUser', async () => {
+      signalStart();
+      if (mode === 'busy') throw Object.assign(new Error('busy'), { status: 409 });
+      return new Promise(() => {});
+    });
+    const pending = call('auth/logout', 'POST', null, cookie);
+    await started;
+    assert.equal((await call('auth/me', 'GET', null, cookie)).status, 401);
+    const response = await pending;
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('set-cookie'), /^poppy_session=;.*Max-Age=0/);
+    assert.match((await response.json()).warning, /close them manually/);
+    assert.equal((await call('default/posts', 'GET', null, cookie)).status, 401);
+    cleanup.mock.restore();
+  }
+});
+
 test('origin checks and path validation', async () => {
   assert.equal((await call('auth/register', 'POST', { email: 'evil@example.test', password: 'long enough password' }, null, { Origin: 'https://attacker.example' })).status, 403);
   assert.throws(() => getDb('../../escape'), /Invalid workspace/);

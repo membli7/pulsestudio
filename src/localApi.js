@@ -101,9 +101,23 @@ export async function localApi(request) {
     const sessionToken = cookies(request).poppy_session || '';
     const user = db.prepare('SELECT accounts.* FROM accounts JOIN login_sessions ON accounts.id = login_sessions.account_id WHERE token = ? AND expires > ?').get(hash(sessionToken), Date.now());
     if (p === '/api/auth/logout' && request.method === 'POST') {
-      if (user) await browserWorkflow.closeUser(user.id);
       db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
-      return json({ ok: true }, 200, { 'Set-Cookie': cookie('', 0) });
+      const headers = { 'Set-Cookie': cookie('', 0) };
+      if (user) {
+        // Revoke access first. A busy worker must not hold up sign-out indefinitely.
+        let timer;
+        try {
+          await Promise.race([
+            browserWorkflow.closeUser(user.id),
+            new Promise((_, reject) => { timer = setTimeout(reject, 2000); }),
+          ]);
+        } catch {
+          return json({ ok: true, warning: 'Signed out of Poppy. Check for any open account browser windows and close them manually.' }, 200, headers);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return json({ ok: true }, 200, headers);
     }
     if (!user) return json({ error: 'Sign in to your workspace.', code: 'unauthenticated' }, 401);
     if (p === '/api/auth/me') return json({ user: publicUser(user) });
