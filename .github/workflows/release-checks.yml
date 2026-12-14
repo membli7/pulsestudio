@@ -1,0 +1,23 @@
+name: Release checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: node --test --test-concurrency=2 tests/*.test.mjs tests/browser-smoke.mjs tests/browser-workflow.mjs tests/companion-browser.mjs tests/companion-ui.mjs
+        env:
+          POPPY_TEST_PUBLIC_ORIGIN: https://studio.example.test
+      - run: docker build -t poppy:check .
+      - run: bash tests/container-smoke.sh poppy:check
