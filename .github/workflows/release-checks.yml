@@ -23,3 +23,5 @@ jobs:
           POPPY_TEST_PUBLIC_ORIGIN: https://studio.example.test
       - run: docker build -t poppy:check .
       - run: bash tests/container-smoke.sh poppy:check
+      - run: docker pull nginx:stable-alpine
+      - run: node --test tests/localhost-https.mjs
