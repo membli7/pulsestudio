@@ -60,6 +60,24 @@ docker run --rm --network none -e POPPY_BACKUP_KEY -v poppy-snapshot-001:/source
 
 Test the restored volume in isolation before switching over. Use the offline issue-code procedure above for password accounts. In Docker mount the restored volume at /app/data and a private writable directory at /private for the code file. Protect snapshots like production data and keep a separate encrypted off-host copy. The commands cover server SQLite databases only. Photos held exclusively in browser storage and social sessions remain on user devices.
 
+## Single-host deployment and incident response
+
+Use deploy/compose.yaml with Docker Compose on a Linux host. Rehearse with "bash tests/compose-smoke.sh poppy:phase4" after building the tagged image. The rehearsal creates a disposable volume, temporary certificate and loopback listener on port 19443.
+
+For a real installation set POPPY_IMAGE to the accepted image, POPPY_VOLUME to an existing dedicated local volume, POPPY_TLS_DIR to an absolute directory containing studio.crt (full chain) and studio.key, and POPPY_PUBLIC_ORIGIN to the exact HTTPS origin. The default proxy listener is 127.0.0.1:8443. Set POPPY_LISTEN to the intended interface and port only for an approved deployment. Keep the API port private. Reserve 172.30.84.0/28 or change the subnet, both addresses and proxy trust together. Keep a single API owner. Use a protected environment file outside the repository and validate with "docker compose --env-file /private/poppy.env -f deploy/compose.yaml config --quiet". Start with the same command replacing "config --quiet" with "up -d --wait". Verify the public certificate chain, origin, account separation, forwarded headers and proxy rejection of /healthz.
+
+Build the extension with "node scripts/build-companion.mjs" followed by the exact HTTPS origin. Use a clean checkout and inspect .work/companion-package before distribution. Verify the origin in config.js and manifest permissions. Record the package digest and test a clean installation with two authorized accounts before release.
+
+Set POPPY_ALERT_WEBHOOK to a protected HTTPS JSON receiver URL. The API sends event name, timestamp, service and applicable status or free bytes. It rejects redirects and retries transient failures once. Delivery is best effort. Monitor stderr and alerts.jsonl independently. Run "POPPY_SOAK=1 bash tests/container-smoke.sh poppy:phase4" for an isolated test receiver and quota recovery check.
+
+| Incident | Operator response | Evidence before reopening |
+| --- | --- | --- |
+| Low disk or storage full | Pause growth, preserve the volume, expand storage and check quotas. | Disk sample exceeds the threshold and a disposable write succeeds. |
+| Overload or repeated errors | Respect retry deadlines, reduce incoming work and inspect memory and active requests. | Verify a fresh workspace stays available and the affected workspace recovers. |
+| Failed alert delivery | Inspect receiver availability, TLS and logs without copying the secret URL. | Confirm an acknowledged event with the monitoring owner. |
+| Failed deploy or volume contention | Stop the new API, confirm the original owner has stopped before switching, and retain the original volume. | Verify health, account isolation and draft persistence with the last compatible image. Restore into a separate volume if needed. |
+| Uncertain publication | Pause retries and have the account owner check the platform. | Record the confirmed outcome before any further submission. |
+
 ## Capacity and monitoring
 
 These initial limits assume one hosted Node process per local volume. Validate them against the expected workspace sizes, hosting memory and traffic before launch.

@@ -55,7 +55,13 @@ Existing companion captions, clips and editor grants are scoped to account and s
 
 ## Phase 4 - Hosted deployment, capacity and operations
 
-**Locally exercised. Public acceptance remains open.** Use the authenticated Node backend, exact public HTTPS origin, one trusted TLS proxy and companion mode. The standalone Cloudflare worker does not replace the Node backend. Complete origin-specific extension distribution.
+**Locally exercised. Public acceptance remains open.** The 15 December Phase 4 run built poppy:phase4 and passed the Compose rehearsal, Nginx TLS and Chromium companion check, five alert/capacity tests and the Docker recovery rehearsal. See [deployment and incident procedures](README.md#single-host-deployment-and-incident-response).
+
+The disposable API handled 160 reads at concurrency eight with 18.7 ms p95. The separate TLS test measured 200.3 ms p95 across 120 reads at concurrency six. The affected workspace recovered in 59.955 seconds after 118 throttled probes. An isolated HTTPS receiver acknowledged alerts. Volume contention, restart persistence and encrypted recovery of two databases passed on one machine. These measurements are local observations. They do not establish production capacity or independent off-host receipt.
+
+**Still required.** Confirm intended-host DNS, certificates, network restrictions, sustained representative traffic, production alert receipt, a restore on independent infrastructure and distribution of the companion built for the actual domain.
+
+ Use the authenticated Node backend, exact public HTTPS origin, one trusted TLS proxy and companion mode. The standalone Cloudflare worker does not replace the Node backend. Complete origin-specific extension distribution.
 
 Keep one API process per local SQLite directory. Shared/network filesystems and distributed writers remain unsupported. The existing ownership tests cover contention, restart recovery and transfer.
 
