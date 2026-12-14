@@ -68,6 +68,11 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   const created = await call('default/posts', 'POST', { text: 'Test caption', platform: 'x', status: 'draft' }, firstCookie);
   assert.equal(created.status, 201);
   const { post } = await created.json();
+  const oversized = 'data:image/png;base64,' + 'a'.repeat(6000000);
+  assert.equal((await call('default/posts/' + post.id, 'PUT', { text: 'changed', imageUrl: oversized }, firstCookie)).status, 400);
+  const original = await (await call('default/posts/' + post.id, 'GET', null, firstCookie)).json();
+  assert.equal(original.post.text, 'Test caption');
+  assert.equal(original.post.imageUrl, '');
   assert.ok(post.createdAt); assert.equal(post.text, 'Test caption');
   assert.equal((await (await call('default/posts', 'GET', null, secondCookie)).json()).posts.length, 0);
   assert.equal((await call(`${user.id}/posts`, 'GET', null, secondCookie)).status, 404);

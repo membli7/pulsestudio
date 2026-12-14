@@ -344,7 +344,10 @@ export async function localApi(request, { clientAddress = 'local', config = host
     if (!id && config.origin) checkRows(workspace, resource, 1);
     if (id && !workspace.prepare(`SELECT id FROM ${resource} WHERE id = ?`).get(id)) return json({ error: 'Item not found.' }, 404);
     if (resource === 'posts') {
-      const content = text(body.text); const image = text(body.imageUrl, 6000000);
+      if (body.imageUrl !== undefined && (typeof body.imageUrl !== 'string' || body.imageUrl.length > 6000000))
+        return json({ error: 'Choose a smaller image. The saved image limit is 6,000,000 characters.' }, 400);
+      const content = text(body.text);
+      const image = (body.imageUrl || '').trim();
       if (!content && !image) return json({ error: 'Write a post or add an image.' }, 400);
       if (image && !/^https:\/\/|^data:image\/(png|jpeg|webp);base64,/i.test(image)) return json({ error: 'Use an HTTPS image URL or a saved photo.' }, 400);
       const platform = body.platform || 'x';
