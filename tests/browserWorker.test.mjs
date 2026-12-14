@@ -39,9 +39,11 @@ test('worker is separate, excludes secrets, rejects crashed submission and requi
 });
 
 test('hung commands time out and the worker can be replaced without replay', async () => {
-  const client = new BrowserWorkerClient({ file, timeoutMs: 300, shutdownMs: 100 });
+  const client = new BrowserWorkerClient({ file, timeoutMs: 5000, shutdownMs: 100 });
   try {
     await client.open('user-a', channel);
+    // Only the intentionally hung command needs a short timeout.
+    client.timeoutMs = 300;
     const exited = once(client.child, 'exit');
     await assert.rejects(client.request('hang', []), /timed out/);
     await exited;
