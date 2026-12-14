@@ -21,6 +21,7 @@ function authDb() {
   const db = getDb('_auth');
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE, password TEXT, salt TEXT, google_sub TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS login_sessions (token TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS restore_pending (account_id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS recovery_codes (account_id TEXT PRIMARY KEY, digest TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);`);
   return db;
@@ -30,6 +31,7 @@ function replacePassword(db, user, salt, password) {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare('UPDATE accounts SET salt=?, password=? WHERE id=?').run(salt, password, user.id);
+    db.prepare('DELETE FROM restore_pending WHERE account_id=?').run(user.id);
     db.prepare('DELETE FROM recovery_codes WHERE account_id=?').run(user.id);
     db.prepare('DELETE FROM login_sessions WHERE account_id=?').run(user.id);
     db.exec('COMMIT');

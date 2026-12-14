@@ -17,12 +17,23 @@ The supported runtime is `scripts/start-local-server.mjs` → `src/localApi.js`,
 For a local password account, keep the single-use recovery code outside this computer. For a database backup, stop the local API and run the following from the project root with Node 24. Substitute your configured data folder if you set `POPPY_DATA_DIR`. Use a new directory name each time.
 
 ```powershell
+# Load POPPY_BACKUP_KEY from your secret manager before both operations.
 New-Item -ItemType Directory -Force backups
 node scripts/offline-snapshot.mjs backup data backups/snapshot-001
 node scripts/offline-snapshot.mjs restore backups/snapshot-001 restored-data
 ```
 
-The restore command creates a separate copy. To check it without switching the normal installation, open a separate PowerShell window, set `$env:POPPY_DATA_DIR = (Resolve-Path restored-data).Path` and `$env:POPPY_PORT = '18788'`, then run `npm run api`. Use a separate browser profile to sign in at http://127.0.0.1:18788 and verify the expected drafts. Cookies for 127.0.0.1 are shared across ports in the same profile. Close the test server and that shell when finished. Keep the original folder until recovery is confirmed. Snapshot folders and interrupted outputs are blocked from normal startup. Local snapshots contain sensitive unencrypted data and require protected storage. Operations alerts and device-side photos are excluded.
+Use a cryptographically random 32-byte key encoded as 64 hex characters. Escrow the key separately from the snapshot and retain the corresponding key for each backup. Losing it prevents recovery. The utility requires POPPY_BACKUP_KEY for both operations and rejects legacy plaintext snapshots. Keep the prior tool version and original data available for a supervised migration. The manifest exposes database filenames. Protect the temporary directory used for a plaintext SQLite copy and the restored volume with OS access controls and disk encryption. Restrict Windows ACLs to the operator.
+
+Restoring clears sessions, OAuth state and prior recovery codes and replaces password hashes. For each password account, verify ownership independently before issuing a new recovery code with the restored API stopped. Use a fresh private output path outside the data directory.
+
+~~~powershell
+node scripts/offline-snapshot.mjs issue-code restored-data verified-owner@example.com C:\Private\new-code.txt
+~~~
+
+Deliver the code confidentially to the verified owner, remove the private file after handoff and use Forgot password to set a new password. Reissuing replaces an outstanding code. A successful reset closes the restore request. Google sign-in remains separate. Review account membership and changes since the backup before reopening access.
+
+The restore command creates a separate copy. To check it without switching the normal installation, open a separate PowerShell window, set `$env:POPPY_DATA_DIR = (Resolve-Path restored-data).Path` and `$env:POPPY_PORT = '18788'`, then run `npm run api`. Use a separate browser profile to sign in at http://127.0.0.1:18788 and verify the expected drafts. Cookies for 127.0.0.1 are shared across ports in the same profile. Close the test server and that shell when finished. Keep the original folder until recovery is confirmed. Snapshot folders and interrupted outputs are blocked from normal startup. Snapshot files use AES-256-GCM and an authenticated manifest. Operations alerts and device-side photos are excluded.
 
 For a disposable HTTPS rehearsal, build the Docker image as `poppy:check`, pull `nginx:stable-alpine` in the same Docker engine and run `node --test tests/localhost-https.mjs` from the project root. Windows uses the Ubuntu WSL distribution. The test needs OpenSSL, curl, Docker and Playwright Chromium. It publishes a random loopback port, creates a one-day certificate, checks it with curl and pins its key in the test browser. It runs with a disposable volume and removes the test stack on exit. It does not change the system trust store. The regular local companion uses http://127.0.0.1:8787.
 
@@ -42,12 +53,12 @@ For an offline backup, stop the API first. Use a fresh volume name for each snap
 
 ```sh
 docker stop -t 20 poppy
-docker run --rm --network none -v poppy-data:/source -v poppy-snapshot-001:/app/data poppy:check node scripts/offline-snapshot.mjs backup
+docker run --rm --network none -e POPPY_BACKUP_KEY -v poppy-data:/source -v poppy-snapshot-001:/app/data poppy:check node scripts/offline-snapshot.mjs backup
 docker start poppy
-docker run --rm --network none -v poppy-snapshot-001:/source:ro -v poppy-restored-001:/app/data poppy:check node scripts/offline-snapshot.mjs restore
+docker run --rm --network none -e POPPY_BACKUP_KEY -v poppy-snapshot-001:/source:ro -v poppy-restored-001:/app/data poppy:check node scripts/offline-snapshot.mjs restore
 ```
 
-Test the restored volume in isolation before switching over. A restore rolls back password and recovery-code changes made after the snapshot. Reconcile those changes before reopening access. Protect snapshots like production data and keep a separate encrypted off-host copy. The commands cover server SQLite databases only. Photos held exclusively in browser storage and social sessions remain on user devices.
+Test the restored volume in isolation before switching over. Use the offline issue-code procedure above for password accounts. In Docker mount the restored volume at /app/data and a private writable directory at /private for the code file. Protect snapshots like production data and keep a separate encrypted off-host copy. The commands cover server SQLite databases only. Photos held exclusively in browser storage and social sessions remain on user devices.
 
 ## Capacity and monitoring
 

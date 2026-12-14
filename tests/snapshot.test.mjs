@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { acquireDataDirectory } from '../src/storage/ownership.js';
 
 const cli = fileURLToPath(new URL('../scripts/offline-snapshot.mjs', import.meta.url));
-const run = (action, source, dest) => promisify(execFile)(process.execPath,
-  [cli, action, source, dest], { windowsHide: true, timeout: 15000 });
+const key = crypto.randomUUID().replaceAll('-', '').repeat(2);
+const run = (action, source, dest, secret = key) => promisify(execFile)(process.execPath,
+  [cli, action, source, dest], { env: { ...process.env, POPPY_BACKUP_KEY: secret }, windowsHide: true, timeout: 15000 });
 
 test('offline recovery preserves workspace data, rejects active or corrupt sources and strips sessions', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'poppy-backup-'));
@@ -29,6 +30,7 @@ test('offline recovery preserves workspace data, rejects active or corrupt sourc
     try {
       db.exec('PRAGMA journal_mode=WAL');
       for (const table of tables) db.exec('CREATE TABLE ' + table + '(id INTEGER); INSERT INTO ' + table + ' VALUES(1)');
+      if (database === '_auth') db.exec("ALTER TABLE accounts ADD COLUMN email TEXT; UPDATE accounts SET email='owner@example.test'; ALTER TABLE accounts ADD COLUMN password TEXT; ALTER TABLE accounts ADD COLUMN salt TEXT; UPDATE accounts SET password='old'; CREATE TABLE recovery_codes(account_id TEXT PRIMARY KEY,digest TEXT); INSERT INTO recovery_codes VALUES ('1','old');");
     } finally { db.close(); }
   }
   const owner = acquireDataDirectory(source);
@@ -37,7 +39,22 @@ test('offline recovery preserves workspace data, rejects active or corrupt sourc
   await run('backup', source, snapshot);
   assert.throws(() => acquireDataDirectory(snapshot), /backup/);
   await assert.rejects(run('restore', snapshot, source), /EEXIST/);
+  await assert.rejects(run('restore', snapshot, dir('wrong'), '0'.repeat(64)), /Invalid backup key/);
+  assert.equal((await readFile(dir('snapshot/user.sqlite'))).includes('SQLite format'), false);
   await run('restore', snapshot, restored);
+  const auth = new DatabaseSync(dir('restored/_auth.sqlite'));
+  assert.notEqual(auth.prepare('SELECT password FROM accounts').get().password, 'old');
+  auth.close();
+  assert.equal(count(restored, '_auth', 'recovery_codes'), 0);
+  assert.equal(count(source, '_auth', 'recovery_codes'), 1);
+  const issue = () => promisify(execFile)(process.execPath, [cli, 'issue-code', restored, 'owner@example.test', dir('private-code')]);
+  await issue();
+  await assert.rejects(issue(), /EEXIST/);
+  const code = await readFile(dir('private-code'), 'utf8');
+  const { createHash } = await import('node:crypto');
+  const check = new DatabaseSync(dir('restored/_auth.sqlite'));
+  assert.equal(check.prepare('SELECT digest FROM recovery_codes').get().digest, createHash('sha256').update(code).digest('hex'));
+  check.close();
   assert.equal(count(restored, 'user', 'posts'), 1);
   assert.equal(count(restored, '_auth', 'accounts'), 1);
   for (const table of ['login_sessions','oauth_states']) {

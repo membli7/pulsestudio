@@ -38,7 +38,7 @@ stop() {
   docker rm "$name" >/dev/null
 }
 check() {
-  docker exec -i "$proxy" node --input-type=module - "$name" "$1" <<'JS'
+  docker exec -i -e FIXTURE_CODE "$proxy" node --input-type=module - "$name" "$1" <<'JS'
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 const [, , host, action] = process.argv;
@@ -63,7 +63,13 @@ const html = await call('/');
 assert.equal(html.status, 200);
 const asset = html.text.match(/src="(\/assets\/[^"]+\.js)"/)[1];
 assert.equal((await call(asset)).status, 200);
-const auth = await call('/api/auth/' + action, {email:'fixture@example.test', password:'disposable container test'});
+const credentials = {email:'fixture@example.test', password:'disposable container test'};
+if (action === 'recovered') {
+  assert.equal((await call('/api/auth/login', credentials)).status, 401);
+  credentials.password = 'replacement fixture password';
+  assert.equal((await call('/api/auth/recover', {...credentials, code:process.env.FIXTURE_CODE})).status, 200);
+}
+const auth = await call('/api/auth/' + (action === 'recovered' ? 'login' : action), credentials);
 assert.equal(auth.status, 200);
 assert.equal(JSON.parse(auth.text).user.publishingMode, 'companion');
 cookie = auth.headers['set-cookie'][0].split(';')[0];
@@ -109,10 +115,14 @@ start "$data"
 check login
 stop
 echo 'Passed health, proxy, sign-in, volume locking, clean shutdown and persistence'
+export POPPY_BACKUP_KEY=$(openssl rand -hex 32)
 # Offline restore rehearsal using only disposable local Docker volumes.
-docker run --rm --network none -v "$data:/source" -v "$snapshot:/app/data" "$image" node scripts/offline-snapshot.mjs backup
-docker run --rm --network none -v "$snapshot:/source:ro" -v "$restored:/app/data" "$image" node scripts/offline-snapshot.mjs restore
+docker run --rm --network none -e POPPY_BACKUP_KEY -v "$data:/source" -v "$snapshot:/app/data" "$image" node scripts/offline-snapshot.mjs backup
+docker run --rm --network none -e POPPY_BACKUP_KEY -v "$snapshot:/source:ro" -v "$restored:/app/data" "$image" node scripts/offline-snapshot.mjs restore
+docker run --rm --network none -v "$restored:/app/data" "$image" node scripts/offline-snapshot.mjs issue-code /app/data fixture@example.test /app/data/fixture-code
 start "$restored"
-check login
+export FIXTURE_CODE=$(docker exec "$name" cat /app/data/fixture-code)
+docker exec "$name" rm /app/data/fixture-code
+check recovered
 stop
 echo 'Passed isolated copy and recovery of the account and draft'
