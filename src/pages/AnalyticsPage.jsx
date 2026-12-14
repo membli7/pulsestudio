@@ -80,7 +80,7 @@ export default function AnalyticsPage({ posts = [], channels = [], localDrafts =
                     <th scope="row">{String(post.text || '').slice(0, 50)}{String(post.text || '').length > 50 ? '…' : ''}</th>
                     <td>{post.status || 'Draft'}</td>
                     <td>{formatDate(post.createdAt, { time: false })}</td>
-                    <td>{post.imageUrl ? <><Icon name="image" size={12} /> attached</> : '—'}</td>
+                    <td>{post.hasImage || post.imageUrl ? <><Icon name="image" size={12} /> attached</> : '—'}</td>
                   </tr>
                 ))}
               </tbody>

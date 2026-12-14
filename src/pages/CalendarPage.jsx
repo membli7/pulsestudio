@@ -76,7 +76,7 @@ export default function CalendarPage({ alarmsReady, posts = [], localDrafts = []
                   <span>{platformLabel(item.platform)}</span>
                 </div>
                 <p>{compactText(item.text || item.title)}</p>
-                {!isDraft && item.imageUrl && (
+                {!isDraft && Boolean(item.hasImage || item.imageUrl) && (
                   <span className="schedule-card__image-badge">
                     <Icon name="image" size={12} /> Image attached
                   </span>

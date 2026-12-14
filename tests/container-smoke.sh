@@ -69,10 +69,31 @@ assert.equal(JSON.parse(auth.text).user.publishingMode, 'companion');
 cookie = auth.headers['set-cookie'][0].split(';')[0];
 if (action === 'register') assert.equal((await call('/api/default/posts', {text:'Persistent fixture', platform:'x'})).status, 201);
 assert.deepEqual(JSON.parse((await call('/api/default/posts')).text).posts.map(p => p.text), ['Persistent fixture']);
+if (action === 'register') {
+  const latencies = [];
+  for (let round = 0; round < 20; round++) {
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      const start = performance.now();
+      const result = await call('/api/default/posts?summary=1');
+      assert.equal(result.status, 200);
+      assert.equal(JSON.parse(result.text).posts.length, 1);
+      latencies.push(performance.now() - start);
+    }));
+  }
+  latencies.sort((a, b) => a - b);
+  console.log('160 disposable draft reads at concurrency 8, p95 ms:', latencies[151].toFixed(1));
+  // Two requests above and 160 summary reads have consumed the same workspace quota.
+  for (let i = 0; i < 78; i++) assert.equal((await call('/api/default/ideas')).status, 200);
+  const limited = await call('/api/default/ideas');
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers['retry-after']) > 0);
+  assert.equal((await call('/api/auth/me')).status, 200);
+}
 JS
 }
 start "$data"
 check register
+docker logs "$name" 2>&1 | grep '"event":"workspace_throttled"'
 if output=$(docker run --rm "${config[@]}" -v "$data:/app/data" "$image" 2>&1); then
   echo 'Competing server unexpectedly started' >&2
   exit 1

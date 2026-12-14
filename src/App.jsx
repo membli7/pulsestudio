@@ -1,5 +1,5 @@
 // Updated imports
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { companion } from './lib/companion.js';
 import Icon from './components/Icon.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
@@ -10,7 +10,7 @@ import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import AccountSecurity from './components/AccountSecurity.jsx';
 import BrowserInbox from './pages/BrowserInbox.jsx';
-import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
+const PhotoEditorPage = lazy(() => import('./pages/PhotoEditorPage.jsx'));
 // Import server‑side APIs
 import { postsApi, ideasApi, channelsApi } from './lib/api.js';
 import { formatDate } from './lib/format.js';
@@ -225,8 +225,12 @@ useEffect(() => {
     } catch (error) { setNotice({ type: 'error', message: error.message }); return false; }
   }
 
-  function editPost(post) {
-    startCompose(post);
+  async function editPost(post) {
+    try {
+      startCompose(post.hasImage ? (await postsApi.get(post.id)).post : post);
+    } catch (error) {
+      setNotice({ type: 'error', message: error.message });
+    }
   }
 
   async function deletePost(post) {
@@ -276,7 +280,9 @@ useEffect(() => {
           />
         );
       case 'editor':
-        return <PhotoEditorPage userId={user.id} onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />;
+        return <Suspense fallback={<p role="status">Opening photo editor…</p>}>
+          <PhotoEditorPage userId={user.id} onCompose={(seed) => startCompose(seed)} onSaveToDrafts={saveLocalDraft} />
+        </Suspense>;
       case 'ideas':
         return <IdeasPage ideas={[]} localIdeas={localIdeas} isConnected={channels.length > 0} onCreateIdea={createIdea} onCompose={(seed) => startCompose(seed)} />;
       case 'analytics':

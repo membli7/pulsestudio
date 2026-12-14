@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { signal } from '../capacity.js';
 const fail = message => Object.assign(new Error(message), { status: 409 });
 // Multiple service objects in one API process share the same cached connection.
 // Only the first initialization represents startup recovery.
@@ -24,6 +25,8 @@ export class PublishingJobs {
       this.transition(db, job.id, job.status === 'submitting' ? 'submission_unknown' : 'expired',
         job.status === 'submitting' ? 'App restarted during submission. Check the platform before resolving this job.' : 'App restarted. Prepare a new approval; no submission is inferred.');
     }
+    if (db.prepare("SELECT 1 FROM publishing_jobs WHERE status IN ('submitted','submission_unknown') LIMIT 1").get())
+      signal('unresolved_on_open');
     initializedDatabases.add(db);
   }
 
@@ -34,6 +37,7 @@ export class PublishingJobs {
   }
 
   transition(db, id, status, message) {
+    if (status === 'submitted' || status === 'submission_unknown') signal('review_submission', { status, jobId: id });
     const now = new Date().toISOString();
     this.transaction(db, () => {
       db.prepare('UPDATE publishing_jobs SET status=?, message=?, updated_at=? WHERE id=?').run(status, message, now, id);

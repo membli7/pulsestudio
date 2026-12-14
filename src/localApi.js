@@ -1,6 +1,7 @@
 import { randomBytes, createHash, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { getDb } from './db.js';
+import { getDb, leaseWorkspace } from './db.js';
+import { admit, signal, storageLow } from './capacity.js';
 import { PublishingJobs } from './posting/publishingJobs.js';
 import { browserWorkflow } from './posting/browserWorkerClient.js';
 import { SUPPORTED_PLATFORMS } from './posting/platforms.js';
@@ -52,14 +53,54 @@ async function bodyOf(request) {
 }
 function text(value, max = 10000) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
 
+const configured = new WeakSet();
+function boundStorage(workspace) {
+  if (configured.has(workspace)) return;
+  const { page_size } = workspace.prepare('PRAGMA page_size').get();
+  workspace.exec('PRAGMA max_page_count=' + Math.floor(64 * 1024 * 1024 / page_size));
+  configured.add(workspace);
+}
+
+function checkRows(db, resource, adding) {
+  if (db.prepare('SELECT count(*) AS n FROM ' + resource).get().n + adding > 2000)
+    throw Object.assign(new Error('Workspace collection limit reached. Remove older items to make room.'), { status: 507 });
+}
+
+function listPage(db, resource, params) {
+  const limit = Number(params.get('limit') ?? 50);
+  const before = Number(params.get('before') ?? Number.MAX_SAFE_INTEGER);
+  if (!Number.isSafeInteger(before) || before < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100)
+    return json({ error: 'Use a positive cursor and a page size from 1 to 100.' }, 400);
+  const projection = resource === 'posts' && params.get('summary') === '1'
+    ? "id,title,text,channel_id,platform,status,publish_status,published_at,due_at,created_at,updated_at,(length(image_url)>0) AS hasImage"
+    : '*';
+  const rows = [];
+  let cursor = null, bytes = 0, next = null;
+  // Iterate in insertion order so a page never buffers an entire batch of images.
+  const query = db.prepare('SELECT rowid AS cursor,' + projection + ' FROM ' + resource + ' WHERE rowid < ? ORDER BY rowid DESC LIMIT ?');
+  for (const row of query.iterate(before, limit + 1)) {
+    if (rows.length === limit) { next = cursor; break; }
+    const record = normalize(row);
+    delete record.cursor;
+    bytes += Buffer.byteLength(JSON.stringify(record));
+    if (rows.length && bytes > 2 * 1024 * 1024) { next = cursor; break; }
+    rows.push(record);
+    cursor = row.cursor;
+  }
+  return json({ [resource]: rows, next });
+}
+
 // This is the local Node entry point. Never accept a workspace id as authorization.
 export async function localApi(request, { clientAddress = 'local', config = hostingConfig() } = {}) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/api/')) return null;
+  let lease, admission;
   try {
     validateApiRequest(request, config);
     const db = authDb();
     const p = url.pathname;
+    if (config.origin && storageLow() && ['/api/auth/register', '/api/auth/google/start'].includes(p))
+      return json({ error: 'Storage temporarily unavailable.' }, 503, { 'Retry-After': '60' });
     const googleReady = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI);
     if (p === '/api/auth/config') return json({ google: googleReady });
     if (p === '/api/auth/google/start' && request.method === 'GET') {
@@ -183,8 +224,20 @@ export async function localApi(request, { clientAddress = 'local', config = host
     const match = p.match(/^\/api\/([^/]+)\/(posts|ideas|channels|messages|ai|jobs)(?:\/(.*))?$/);
     if (!match || match[1] !== 'default' && match[1] !== user.id) return json({ error: 'Workspace not found.' }, 404);
     const [, , resource, id = ''] = match;
-    const workspace = getDb(user.id);
+    admission = admit(user.id, resource === 'ai', config.origin && ['POST','PUT','PATCH'].includes(request.method) && ['posts','ideas','channels'].includes(resource));
+    if (admission.status) {
+      signal('workspace_throttled', { status: admission.status });
+      return json({ error: 'Workspace busy. Please try again shortly.', retryAfter: admission.retryAfter }, admission.status, { 'Retry-After': String(admission.retryAfter) });
+    }
+    if (resource === 'ai') {
+      const { authenticatedAi } = await import('../worker/index.js');
+      const target = new URL(request.url); target.pathname = '/api/ai/' + id;
+      return await authenticatedAi(new Request(target, request));
+    }
+    lease = leaseWorkspace(user.id, Boolean(config.origin));
+    const workspace = lease.db;
     publishingJobs.init(workspace);
+    if (config.origin) boundStorage(workspace);
     if (resource === 'posts' && id === 'batch' && request.method === 'POST') {
       const { platforms, dates, text: caption, imageUrl = '', batchId } = await bodyOf(request);
       const valid = Array.isArray(platforms) && platforms.length > 0 && platforms.length <= Object.keys(SUPPORTED_PLATFORMS).length &&
@@ -213,6 +266,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
         const digest = hash(JSON.stringify([platforms, dates, caption, imageUrl]));
         const prior = workspace.prepare('SELECT digest FROM batches WHERE id=?').get(batchId);
         if (!prior) {
+          if (config.origin) checkRows(workspace, 'posts', dates.length * platforms.length);
           workspace.prepare('INSERT INTO batches VALUES (?,?)').run(batchId, digest);
           for (const platform of platforms) {
             for (const date of dates) {
@@ -225,7 +279,8 @@ export async function localApi(request, { clientAddress = 'local', config = host
         if (prior && prior.digest !== digest) return json({ error: 'This batch already exists. Start a new post.' }, 409);
         return json({ count: dates.length * platforms.length });
       } catch (error) {
-        workspace.exec('ROLLBACK');
+        // SQLITE_FULL can already have rolled the transaction back.
+        try { workspace.exec('ROLLBACK'); } catch { /* preserve the original error */ }
         throw error;
       }
     }
@@ -255,12 +310,6 @@ export async function localApi(request, { clientAddress = 'local', config = host
       if (action === 'prepare') return json(await publishingJobs.prepare(workspace, user.id, channel, body));
       return json(await publishingJobs.confirm(workspace, user.id, channel, body));
     }
-    if (resource === 'ai') {
-      // Existing optional AI proxy retains validation; no social credentials are shared.
-      const { authenticatedAi } = await import('../worker/index.js');
-      const target = new URL(request.url); target.pathname = `/api/ai/${id}`;
-      return authenticatedAi(new Request(target, request));
-    }
     if (resource === 'messages') {
       if (request.method === 'GET') return json({ conversations: [], available: false, lastChecked: null });
       return json({ error: 'Send messages in the platform tab. Poppy does not yet synchronize or deliver messages.' }, 409);
@@ -269,8 +318,11 @@ export async function localApi(request, { clientAddress = 'local', config = host
     if (resource === 'posts' && (id.includes('publish') || id === 'interactive-login')) return json({ error: 'Use Open platform in the composer. Review and publish in your browser.' }, 409);
     if (!['posts', 'ideas', 'channels'].includes(resource)) return json({ error: 'Unknown route.' }, 404);
     if (request.method === 'GET' && !id) {
-      const rows = workspace.prepare(`SELECT * FROM ${resource} ORDER BY created_at DESC`).all();
-      return json({ [resource]: rows.map(normalize) });
+      return listPage(workspace, resource, url.searchParams);
+    }
+    if (resource === 'posts' && request.method === 'GET' && /^[a-zA-Z0-9_-]+$/.test(id)) {
+      const post = workspace.prepare('SELECT * FROM posts WHERE id=?').get(id);
+      return post ? json({ post: normalize(post) }) : json({ error: 'Post not found.' }, 404);
     }
     if (request.method === 'DELETE' && /^[a-zA-Z0-9_-]+$/.test(id)) {
       if (resource === 'channels' && publishingMode() === 'local-browser') {
@@ -283,6 +335,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
     if (!['POST', 'PUT', 'PATCH'].includes(request.method) || (id && !/^[a-zA-Z0-9_-]+$/.test(id))) return json({ error: 'Unknown route.' }, 404);
     const body = await bodyOf(request); const now = new Date().toISOString();
     const itemId = id || `${resource}-${randomBytes(12).toString('hex')}`;
+    if (!id && config.origin) checkRows(workspace, resource, 1);
     if (id && !workspace.prepare(`SELECT id FROM ${resource} WHERE id = ?`).get(id)) return json({ error: 'Item not found.' }, 404);
     if (resource === 'posts') {
       const content = text(body.text); const image = text(body.imageUrl, 6000000);
@@ -305,7 +358,14 @@ export async function localApi(request, { clientAddress = 'local', config = host
     const row = workspace.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(itemId);
     return json({ [resource === 'ideas' ? 'idea' : resource === 'posts' ? 'post' : 'channel']: normalize(row) }, id ? 200 : 201);
   } catch (error) {
+    if (error.errcode === 13 || error.code === 'SQLITE_FULL') {
+      signal('storage_full');
+      return json({ error: 'Storage limit reached. Free space or contact the workspace operator.' }, 507);
+    }
     const status = error.status || error.statusCode;
     return json({ error: status ? error.message : 'Could not complete the request. Please try again.' }, status || 500);
+  } finally {
+    lease?.release?.();
+    admission?.release?.();
   }
 }

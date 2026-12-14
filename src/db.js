@@ -8,6 +8,7 @@ try {
 } catch {
   const { DatabaseSync } = await import('node:sqlite');
   DatabaseDriver = class NodeSqliteAdapter {
+    close() { this.db.close(); }
     constructor(filePath) {
       this.db = new DatabaseSync(filePath);
     }
@@ -27,12 +28,32 @@ try {
         run: (...args) => stmt.run(...args),
         get: (...args) => stmt.get(...args),
         all: (...args) => stmt.all(...args),
+        iterate: (...args) => stmt.iterate(...args),
       };
     }
   };
 }
 
 const connections = new Map();
+const leases = new Map();
+
+// Only hosted companion workspaces can be evicted. Desktop approvals live
+// across requests, and closing a test memory database would destroy its data.
+export function leaseWorkspace(id, hosted) {
+  if (!hosted || testMemoryDatabase()) return { db: getDb(id) };
+  if (!leases.has(id) && leases.size >= 16) {
+    const idle = [...leases].find(([, active]) => !active);
+    if (!idle) throw Object.assign(new Error('All workspace connections are busy.'), { status: 503 });
+    connections.get(idle[0]).close();
+    connections.delete(idle[0]);
+    leases.delete(idle[0]);
+  }
+  const db = getDb(id);
+  const active = leases.get(id) || 0;
+  leases.delete(id);
+  leases.set(id, active + 1);
+  return { db, release: () => leases.set(id, leases.get(id) - 1) };
+}
 
 /**
  * Returns a cached SQLite connection for the given tenant.

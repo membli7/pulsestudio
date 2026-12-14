@@ -45,6 +45,24 @@ function launch(folder, args, extra = {}) {
   };
 }
 
+test('hosted pool protects busy connections and reopens evicted workspaces from disk', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'poppy-pool-'));
+  const runner = launch(folder, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { leaseWorkspace } from '${new URL('../src/db.js', import.meta.url).href}';
+    const leases = Array.from({ length: 16 }, (_, i) => leaseWorkspace('work-' + i, true));
+    leases[1].db.exec("INSERT INTO ideas VALUES ('1','1','survives','text','now')");
+    assert.throws(() => leaseWorkspace('overflow', true), { status: 503 });
+    leases[1].release();
+    leaseWorkspace('next', true).release();
+    assert.throws(() => leases[1].db.exec('SELECT 1'));
+    assert.equal(leases[0].db.prepare('SELECT count(*) AS n FROM ideas').get().n, 0);
+    assert.equal(leaseWorkspace('work-1', true).db.prepare('SELECT title FROM ideas').get().title, 'survives');
+  `]);
+  try { assert.equal((await runner.exited).code, 0, runner.output()); }
+  finally { await runner.stop(); await rm(folder, { recursive: true, force: true }); }
+});
+
 test('competing API cannot expire approvals or interfere with active submission; crash recovery never replays', { timeout: 30000 }, async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'poppy-ownership-jobs-'));
   const children = [];

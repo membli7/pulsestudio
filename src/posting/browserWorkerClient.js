@@ -1,4 +1,5 @@
 import { fork } from 'node:child_process';
+import { signal } from '../capacity.js';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +55,7 @@ export class BrowserWorkerClient {
 
   lost(child) {
     if (this.child !== child) return;
+    if (!this.stopping && !this.retiring) signal('browser_worker_lost');
     this.retiring = true;
     for (const [id, pending] of this.pending) {
       if (pending.child !== child) continue;

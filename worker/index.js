@@ -16,6 +16,33 @@ class ApiError extends Error {
   }
 }
 
+async function readUpstream(response, maxBytes) {
+  const tooLarge = () => new ApiError(502, 'AI response exceeded the size limit.', 'ai_response_too_large');
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    void response.body?.cancel().catch(() => {});
+    throw tooLarge();
+  }
+  if (!response.body) throw new ApiError(502, 'Empty AI response.', 'pollinations_empty_response');
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(maxBytes);
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return bytes.subarray(0, size);
+      if (size + value.byteLength > maxBytes) {
+        void reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(502, 'AI response interrupted.', 'ai_interrupted');
+  } finally { reader.releaseLock(); }
+}
+
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -177,7 +204,7 @@ async function handleAiImage(request) {
   if (!upstream.ok || !contentType.toLowerCase().startsWith('image/')) {
     throw new ApiError(502, 'Pollinations did not return an image. Try a different prompt or try again shortly.', 'pollinations_bad_response');
   }
-  const image = await upstream.arrayBuffer();
+  const image = await readUpstream(upstream, 4 * 1024 * 1024);
   return new Response(image, {
     status: 200,
     headers: {
@@ -215,7 +242,7 @@ async function handleAiText(request) {
   if (!upstream.ok) {
     throw new ApiError(502, 'Pollinations could not write this copy. Try again shortly.', 'pollinations_bad_response');
   }
-  const text = cleanAiOutput(await upstream.text());
+  const text = cleanAiOutput(new TextDecoder().decode(await readUpstream(upstream, 64 * 1024)));
   if (!text) throw new ApiError(502, 'Pollinations returned an empty response. Try again.', 'pollinations_empty_response');
   return jsonResponse({ text: text.slice(0, AI_TEXT_MAX_CHARS), kind: body.kind });
 }

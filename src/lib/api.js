@@ -28,6 +28,18 @@ export async function requestJson(path, options = {}) {
 
 function getTenantId() { return 'default'; }
 
+// All reminders must reach the companion. Fetch media only when editing.
+async function listCollection(resource) {
+  const items = [];
+  const params = new URLSearchParams({ limit: '100', summary: '1' });
+  for (;;) {
+    const page = await requestJson('/api/default/' + resource + '?' + params);
+    items.push(...page[resource]);
+    if (!page.next) return { [resource]: items };
+    params.set('before', page.next);
+  }
+}
+
 export const authApi = {
   me: () => requestJson('/api/auth/me'),
   config: () => requestJson('/api/auth/config'),
@@ -37,7 +49,7 @@ export const authApi = {
 
 // Channels & Accounts API
 export const channelsApi = {
-  list: () => requestJson(`/api/${getTenantId()}/channels`),
+  list: () => listCollection('channels'),
   create: (data) => requestJson(`/api/${getTenantId()}/channels`, { method: "POST", body: JSON.stringify(data) }),
   connectInstagram: (handle, simulation = false) =>
     requestJson(`/api/${getTenantId()}/channels/connect-instagram`, {
@@ -57,7 +69,8 @@ export const channelsApi = {
 
 // Updated API calls to be tenant‑aware
 export const postsApi = {
-  list: () => requestJson(`/api/${getTenantId()}/posts`),
+  list: () => listCollection('posts'),
+  get: id => requestJson('/api/default/posts/' + encodeURIComponent(id)),
   create: (data) => requestJson(`/api/${getTenantId()}/posts`, { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => requestJson(`/api/${getTenantId()}/posts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id) => requestJson(`/api/${getTenantId()}/posts/${id}`, { method: 'DELETE' }),
@@ -68,7 +81,7 @@ export const postsApi = {
 };
 
 export const ideasApi = {
-  list: () => requestJson(`/api/${getTenantId()}/ideas`),
+  list: () => listCollection('ideas'),
   create: (data) => requestJson(`/api/${getTenantId()}/ideas`, { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => requestJson(`/api/${getTenantId()}/ideas/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   delete: (id) => requestJson(`/api/${getTenantId()}/ideas/${id}`, { method: 'DELETE' }),

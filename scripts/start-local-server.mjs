@@ -8,10 +8,11 @@ import { localApi } from '../src/localApi.js';
 import { publishingMode } from '../src/posting/publishingMode.js';
 import { hostingConfig, requestContext } from '../src/auth/hosting.js';
 import { ensureDataOwnership } from '../src/storage/ownership.js';
+import { monitor, signal } from '../src/capacity.js';
 try { process.loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 publishingMode(); // Reject a misspelled mode before accepting requests.
 const config = hostingConfig();
-try { ensureDataOwnership(); }
+try { monitor(ensureDataOwnership()); }
 catch (error) { console.error(error.message); process.exit(1); }
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -148,7 +149,11 @@ const environment = {
   defaultConversations,
 };
 
+let activeApi = 0;
 const server = createServer(async (incoming, outgoing) => {
+  outgoing.once('finish', () => {
+    if (outgoing.statusCode >= 500) signal('server_error', { status: outgoing.statusCode });
+  });
   try {
     // Internal container probe only. Never route other requests around proxy validation.
     if (incoming.url === '/healthz' && incoming.method === 'GET' &&
@@ -160,6 +165,17 @@ const server = createServer(async (incoming, outgoing) => {
       return;
     }
     const context = requestContext(incoming, config);
+    if (new URL(context.url).pathname.startsWith('/api/')) {
+      if (activeApi >= 32) {
+        signal('api_overload');
+        outgoing.setHeader('Retry-After', '2');
+        outgoing.setHeader('Connection', 'close');
+        sendResponse(outgoing, errorResponse('Server busy. Retry shortly.', 503, 'busy'));
+        return;
+      }
+      activeApi++;
+      outgoing.once('close', () => { activeApi--; });
+    }
     const request = await toWebRequest(incoming, context.url);
     const result = await localApi(request, { clientAddress: context.clientAddress, config }) || await worker.fetch(request, environment);
     sendResponse(outgoing, result);

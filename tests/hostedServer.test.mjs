@@ -69,6 +69,28 @@ test('running hosted server validates proxy headers and isolates client login li
     assert.equal((await call('/api/default/posts', { text: 'Forged draft', platform: 'x' }, { cookie, Origin: 'https://evil.example' })).status, 403);
     assert.equal((await call('/api/auth/logout', {}, { cookie })).status, 200);
     assert.equal((await call('/api/auth/me', null, { cookie })).status, 401);
+    // Hold 32 bodies in progress, then complete them and verify recovery.
+    const open = [];
+    try {
+      for (let i = 0; i < 32; i++) {
+        const req = httpRequest('http://127.0.0.1:' + port + '/api/auth/logout', {
+          method: 'POST', agent: false, headers: { Host: 'studio.example.test', 'X-Forwarded-Proto': 'https',
+            'X-Forwarded-For': '192.0.2.1', Origin: origin, 'Content-Length': '2' },
+        });
+        const result = once(req, 'response').then(([response]) => { response.resume(); return response.statusCode; });
+        open.push({ req, result });
+        await new Promise((resolve, reject) => req.write('{', error => error ? reject(error) : resolve()));
+      }
+      const overloaded = await call('/api/auth/config');
+      assert.equal(overloaded.status, 503);
+      assert.equal(overloaded.headers.get('retry-after'), '2');
+    } finally {
+      for (const { req } of open) req.end('}');
+      const responses = await Promise.all(open.map(item => item.result));
+      assert.ok(responses.every(status => status === 200));
+    }
+    assert.equal((await call('/api/auth/config')).status, 200);
+    assert.match(output, /"event":"api_overload"/);
   } finally {
     if (child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
     await rm(cwd, { recursive: true, force: true });

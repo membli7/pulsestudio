@@ -89,6 +89,9 @@ test('served browser: signup, drafts, ideas, reminders, account shortcuts and si
     await page.getByRole('heading',{name:'Browser idea',exact:true}).waitFor();
     await page.locator('#nav-editor').click();
     await page.locator('canvas').first().waitFor();
+    await page.getByRole('button',{name:'Filerobot',exact:true}).click();
+    await page.locator('.filerobot-container canvas').first().waitFor();
+    await page.getByTitle('Exit Filerobot, go back to Format tools').click();
     await page.locator('#nav-analytics').click();
     await page.getByText('Publication tracking',{exact:true}).waitFor();
     await page.locator('#nav-dashboard').click();
