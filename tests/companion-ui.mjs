@@ -54,10 +54,21 @@ test('companion interface replaces managed-browser controls in composer and sett
     await page.reload();
     await page.locator('#nav-settings').click();
     await page.getByRole('heading', { name: 'Your browser, your accounts' }).waitFor();
+    await page.evaluate(() => {
+      const owner = document.querySelector('[data-poppy-owner]').dataset.poppyOwner;
+      localStorage.setItem('poppy.' + owner + '.savedPhotos', '[]');
+      localStorage.setItem('poppy.other.savedPhotos', '[]');
+    });
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByText('Clear saved photos', { exact: true }).click();
+    await page.getByText(/Gallery cleared/).waitFor();
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith('.savedPhotos'))), ['poppy.other.savedPhotos']);
+    await page.getByLabel(/Allow Pollinations/).uncheck();
     assert.equal(await page.getByRole('button', { name: 'Open account browser' }).count(), 0);
     await page.getByRole('button', { name: 'New post', exact: true }).first().click();
     await page.getByRole('heading', { name: 'Publish in your browser' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Prepare caption in browser' }).count(), 0);
+    assert.ok(await page.locator('#ai-topic').isDisabled());
     await page.locator('#post-platform').selectOption('instagram');
     const choices = page.locator('#ig-handle-select');
     const initialId = await choices.inputValue();
