@@ -7,7 +7,10 @@ proxy="$name-proxy"
 data="$name-data"
 restored="$name-restored"
 snapshot="$name-snapshot"
+tls=$(mktemp -d)
 cleanup() {
+  rm -f "$tls/key" "$tls/cert"
+  rmdir "$tls"
   docker rm -fv "$name" "$proxy" >/dev/null 2>&1 || true
   docker volume rm "$data" "$restored" "$snapshot" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
@@ -17,9 +20,21 @@ docker network create --internal "$network" >/dev/null
 docker volume create "$data" >/dev/null
 docker volume create "$restored" >/dev/null
 docker volume create "$snapshot" >/dev/null
-docker run -d --name "$proxy" --network "$network" "$image" sleep 300 >/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=receiver \
+  -addext subjectAltName=DNS:receiver -keyout "$tls/key" -out "$tls/cert" 2>/dev/null
+# Only this disposable receiver gets the test private key.
+docker run -d --name "$proxy" --network "$network" --network-alias receiver --user 0 \
+  -v "$tls:/tls:ro" "$image" node -e '
+  const fs = require("node:fs");
+  require("node:https").createServer({ key: fs.readFileSync("/tls/key"), cert: fs.readFileSync("/tls/cert") }, async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const event = JSON.parse(body);
+    if (event.event === "workspace_throttled" && event.status === 429) console.log("received throttling alert");
+    res.writeHead(204).end();
+  }).listen(8443);' >/dev/null
 peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$proxy")
-config=(--network "$network" -e POPPY_PUBLIC_ORIGIN=https://studio.example.test -e POPPY_TRUSTED_PROXIES="$peer")
+config=(-v "$tls/cert:/receiver.crt:ro" -e NODE_EXTRA_CA_CERTS=/receiver.crt -e POPPY_ALERT_WEBHOOK=https://receiver:8443/ --network "$network" -e POPPY_PUBLIC_ORIGIN=https://studio.example.test -e POPPY_TRUSTED_PROXIES="$peer")
 start() {
   docker run -d --name "$name" "${config[@]}" -v "$1:/app/data" "$image" >/dev/null
   for attempt in {1..35}; do
@@ -38,7 +53,7 @@ stop() {
   docker rm "$name" >/dev/null
 }
 check() {
-  docker exec -i -e FIXTURE_CODE "$proxy" node --input-type=module - "$name" "$1" <<'JS'
+  docker exec -i -e POPPY_SOAK -e FIXTURE_CODE "$proxy" node --input-type=module - "$name" "$1" <<'JS'
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 const [, , host, action] = process.argv;
@@ -94,11 +109,29 @@ if (action === 'register') {
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers['retry-after']) > 0);
   assert.equal((await call('/api/auth/me')).status, 200);
+  if (process.env.POPPY_SOAK === '1') {
+    const start = Date.now();
+    let rejected = 0;
+    while (Date.now() - start < 70000) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const response = await call('/api/default/ideas');
+      if (response.status === 200) break;
+      assert.equal(response.status, 429);
+      rejected++;
+    }
+    assert.equal((await call('/api/default/posts')).status, 200);
+    console.log('Recovered after', rejected, 'throttled probes in', Date.now() - start, 'ms');
+  }
 }
 JS
 }
 start "$data"
 check register
+for attempt in {1..15}; do
+  if docker logs "$proxy" 2>&1 | grep -q "received throttling alert"; then break; fi
+  sleep 1
+done
+docker logs "$proxy" 2>&1 | grep "received throttling alert"
 docker logs "$name" 2>&1 | grep '"event":"workspace_throttled"'
 docker exec "$name" node -e '
   const lines = require("node:fs").readFileSync("/app/data/alerts.jsonl", "utf8").trim().split("\n");
