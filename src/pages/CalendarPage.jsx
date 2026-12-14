@@ -82,7 +82,7 @@ export default function CalendarPage({ alarmsReady, posts = [], localDrafts = []
                   </span>
                 )}
                 <div className="schedule-card__actions">
-                  <button className="button button--small button--quiet" type="button" onClick={() => onEdit ? onEdit(item) : onCompose(item)}>Edit</button>
+                  <button className="button button--small button--quiet" type="button" onClick={() => onEdit ? onEdit(item) : onCompose(item)}>{['published', 'sent'].includes(item.status) ? 'Copy to draft' : 'Edit'}</button>
                   {onDelete && (
                     <button className="text-button text-button--danger" type="button" onClick={() => onDelete(item)}>Delete</button>
                   )}

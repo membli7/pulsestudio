@@ -62,6 +62,8 @@ export class PublishingJobs {
     if (!caption || caption.length > 10000 || image.length > 6000000 || image && !/^https:\/\/|^data:image\/(png|jpeg|webp);base64,/i.test(image)) throw fail('Provide a valid caption and optional HTTPS or saved image.');
     const postId = input.postId || `post-${randomUUID()}`;
     if (input.postId && !db.prepare('SELECT id FROM posts WHERE id=?').get(input.postId)) throw fail('The saved draft no longer exists.');
+    if (input.postId && db.prepare("SELECT 1 FROM posts WHERE id=? AND status IN ('published','sent')").get(postId))
+      throw fail('Published posts cannot be edited. Copy to a new draft.');
     const id = randomUUID(), now = new Date().toISOString();
     this.transaction(db, () => {
       db.prepare("UPDATE publishing_jobs SET status='superseded', updated_at=? WHERE channel_id=? AND status='prepared'").run(now, channel.id);

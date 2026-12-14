@@ -21,6 +21,8 @@ test('job snapshot and submit intent precede dispatch; repeated confirmation can
   await service.confirm(db,'user',channel,input(prepared));
   await assert.rejects(service.confirm(db,'user',channel,input(prepared)),/already used/);
   assert.equal(calls,1);
+  await assert.rejects(service.prepare(db,'user',channel,{postId:prepared.job.post_id,text:'Overwrite'}), /Published posts/);
+  assert.equal(db.prepare('SELECT text FROM posts').get().text,'Original caption');
   assert.equal(db.prepare('SELECT status FROM posts').get().status,'published');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM publishing_events').get().count,4);
 });

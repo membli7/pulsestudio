@@ -91,6 +91,8 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   assert.equal((await call(`default/channels/${channel.id}/browser/open`, 'POST', {}, secondCookie)).status, 404);
   assert.equal((await call(`default/channels/${channel.id}/browser/confirm`, 'POST', { confirmed: true, reviewId: 'invented' }, firstCookie)).status, 409);
   assert.equal((await call(`default/channels/${channel.id}/browser/prepare`, 'GET', null, firstCookie)).status, 405);
+  getDb(user.id).prepare("UPDATE posts SET status='published' WHERE id=?").run(post.id);
+  assert.equal((await call('default/posts/' + post.id, 'PUT', { text: 'Overwrite' }, firstCookie)).status, 409);
   assert.equal((await call(`default/posts/${post.id}`, 'DELETE', null, firstCookie)).status, 200);
   assert.equal((await (await call('default/posts', 'GET', null, firstCookie)).json()).posts.length, 0);
   assert.equal((await call('auth/logout', 'POST', null, firstCookie)).status, 200);

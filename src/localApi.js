@@ -348,6 +348,8 @@ export async function localApi(request, { clientAddress = 'local', config = host
     if (!id && config.origin) checkRows(workspace, resource, 1);
     if (id && !workspace.prepare(`SELECT id FROM ${resource} WHERE id = ?`).get(id)) return json({ error: 'Item not found.' }, 404);
     if (resource === 'posts') {
+      if (id && workspace.prepare("SELECT 1 FROM posts WHERE id=? AND status IN ('published','sent')").get(id))
+        return json({ error: 'Published posts cannot be edited. Copy to a new draft.' }, 409);
       if (body.imageUrl !== undefined && (typeof body.imageUrl !== 'string' || body.imageUrl.length > 6000000))
         return json({ error: 'Choose a smaller image. The saved image limit is 6,000,000 characters.' }, 400);
       if (typeof body.text === 'string' && body.text.trim().length > 10000)

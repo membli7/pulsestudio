@@ -227,7 +227,12 @@ useEffect(() => {
 
   async function editPost(post) {
     try {
-      startCompose(post.hasImage ? (await postsApi.get(post.id)).post : post);
+      const source = post.hasImage ? (await postsApi.get(post.id)).post : post;
+      if (['published', 'sent'].includes(source.status)) {
+        startCompose({ text: source.text, imageUrl: source.imageUrl, channelId: source.channelId, platform: source.platform });
+        return;
+      }
+      startCompose(source);
     } catch (error) {
       setNotice({ type: 'error', message: error.message });
     }
