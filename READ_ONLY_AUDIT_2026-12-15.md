@@ -2,7 +2,7 @@
 
 **15 December 2026** · Branch `main` · Commit `17381da`
 
-**Release recommendation — Hold public deployment.** Resolve the account isolation and data integrity issues, confirm the status of historical credentials, and verify the application in an isolated runtime before release.
+**Release recommendation ? Hold public deployment.** Nine of ten findings have code fixes. Finding 04 remains open. The production build and all 79 local tests passed. [Remaining work](#remaining-work) covers credential verification, deployment checks and product improvements.
 
 The audit identified **4 high, 5 medium and 1 low** priority findings. The review covered the active Node API, React frontend, browser companion, publishing workflow, deployment configuration and Git history. Findings are based on source inspection unless a check is explicitly recorded below. The user-facing effects were not reproduced in a running application.
 
@@ -25,7 +25,7 @@ The original findings below describe commit `17381da`. The following changes wer
 
 **Follow-up verification.** The production build passed with a 559 kB minified chunk warning. All 79 tests passed at `bb3e690`, including five Chromium checks. The server capacity test now waits for request acknowledgement (`0ff6c10`). Browser checks cover workspace headers and restoration of a non-default Instagram account (`1697071`, `bb3e690`). Account mismatch rejection was tested at the API level. Live social accounts, hosted infrastructure, Docker and external credential revocation remain unverified.
 
-## High-priority findings
+## Original high-priority findings
 
 ### 01. A stale tab can save content to the wrong workspace
 
@@ -53,7 +53,7 @@ Commits `39e4dd5` and `6448846` contain historical `.env` files with populated `
 
 **Fix and verify.** Confirm where the historical values were used, revoke or rotate any still in use, and record the result without including credentials.
 
-## Other findings
+## Other original findings
 
 | ID | Priority | Finding and evidence | Recommended correction |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ Commits `39e4dd5` and `6448846` contain historical `.env` files with populated `
 | 09 | Medium | [Channel writes](src/localApi.js#L335) accept updates to existing IDs, then execute a [plain insert](src/localApi.js#L356) that can conflict with the existing key. | Implement an explicit update or reject unsupported methods. Test updates against an existing channel. |
 | 10 | Low | [Deletion prompts](src/App.jsx#L240) describe device-local deletion even when the request removes a server-backed record. | Describe the affected workspace in the confirmation and success messages. |
 
-## Feature readiness
+## Feature readiness at the original audit
 
 | Area | Assessment at the audited commit |
 | --- | --- |
@@ -89,7 +89,7 @@ Commits `39e4dd5` and `6448846` contain historical `.env` files with populated `
 
 These observations establish that the controls exist in source. Their runtime effectiveness remains to be tested.
 
-## Verification and limitations
+## Original read-only verification and limitations
 
 | Check | Result |
 | --- | --- |
@@ -104,10 +104,16 @@ These observations establish that the controls exist in source. Their runtime ef
 
 The original audit did not modify project files, start services or change database records.
 
-## Recommended remediation order
+## Remaining work
 
-1. Fix stale-tab account handling and establish whether historical credentials remain usable.
-2. Preserve publishing destinations, images and captions across saves and edits.
-3. Verify reminder delivery and protect published records.
-4. Align API validation, correct channel updates and clarify deletion prompts.
-5. Run isolated automated tests, browser workflows, the production build and container checks. Verify hosted authentication, persistent storage and intended live integrations before reassessing release readiness.
+### Before public deployment
+
+1. **Verify historical credentials (finding 04).** Identify where the old values were used, revoke or rotate any still active, and record confirmation without storing secret values.
+2. **Verify Docker and persistent storage.** Build and start the image with a disposable volume. Create a test workspace, replace the container, and confirm the workspace and drafts survive.
+3. **Check hosted authentication and recovery.** Verify HTTPS, proxy settings, session isolation and sign-out on the intended host. Restore a backup into an isolated environment and check the recovered records.
+4. **Validate the publishing workflow.** Use authorized test accounts to verify the intended destination, caption, media and reminder. Confirm the result on the platform before recording success.
+
+### Product improvements
+
+5. **Reduce the frontend bundle.** Investigate the 559 kB minified chunk, defer code that is unnecessary at startup, and compare initial download size and load time before and after the change.
+6. **Add inbox synchronization.** Start with one supported provider. Verify account isolation, message ordering, duplicate handling and delivery failures before enabling the feature for users.
