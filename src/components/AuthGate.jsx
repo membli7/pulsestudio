@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { authApi, requestJson } from '../lib/api.js';
-import App from '../App.jsx';
+const App = lazy(() => import('../App.jsx'));
 import { PublishingContext } from '../lib/publishingContext.js';
 
 export default function AuthGate() {
@@ -67,7 +67,9 @@ export default function AuthGate() {
   }
   if (loading) return <main className="auth-shell"><p role="status">Opening your workspace…</p></main>;
   if (user) return <PublishingContext.Provider value={user.publishingMode || 'local-browser'}>
-    <App key={user.id} user={user} onLogout={logout} onSignedOut={signedOut}/>
+    <Suspense fallback={<main className="auth-shell"><p role="status">Opening your workspace...</p></main>}>
+      <App key={user.id} user={user} onLogout={logout} onSignedOut={signedOut}/>
+    </Suspense>
     {error && <p className="toast toast--error" role="alert">{error}</p>}
   </PublishingContext.Provider>;
   return <main className="auth-shell">
