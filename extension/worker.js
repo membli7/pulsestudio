@@ -148,11 +148,13 @@ async function arm() {
 async function updateSchedule(data) {
   const { schedules = {} } = await chrome.storage.local.get('schedules');
   const now = Date.now();
+  let due = false;
   if (data) {
     if (!/^u-[a-f0-9]{32}$/.test(data.owner) || !Array.isArray(data.times)) throw Error('Invalid schedule.');
+    // A refresh can race the alarm callback. Check the previous schedule first.
+    due = schedules[data.owner]?.some(time => time <= now) ?? false;
     schedules[data.owner] = [...new Set(data.times.filter(time => Number.isFinite(time) && time > now))];
   }
-  let due = false;
   for (const owner of Object.keys(schedules)) {
     due ||= schedules[owner].some(time => time <= now);
     schedules[owner] = schedules[owner].filter(time => time > now);

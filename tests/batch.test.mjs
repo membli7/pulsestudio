@@ -67,6 +67,14 @@ test('companion limits navigation and consumes selected editors once', async () 
   const config = await readFile('extension/config.js', 'utf8');
   context.importScripts = file => { assert.equal(file, 'config.js'); vm.runInContext(config, context); };
   vm.runInContext(await readFile('extension/worker.js', 'utf8'), context);
+  let reminders = 0;
+  chrome.notifications.create = async () => { reminders++; };
+  store.schedules = { [owner]: [Date.now() - 1000] };
+  const refreshed = { owner, times: [Date.now() + 60000] };
+  await context.schedule(refreshed);
+  await context.schedule(refreshed);
+  assert.equal(reminders, 1);
+  assert.equal(store.schedules[owner][0], refreshed.times[0]);
   class TextArea {
     get value() { return this.content || ''; }
     set value(value) { this.content = value; }
