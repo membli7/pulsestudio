@@ -49,3 +49,25 @@ test('counter storage is bounded and expired entries release capacity', () => {
   assert.equal(limiter.check('client-b', 'two@example.test').allowed, true);
   assert.equal(limiter.buckets.size, 2);
 });
+
+test('SQLite quotas survive reopening, bound attempts across clients and expire', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'poppy-limits-'));
+  const file = join(dir, 'auth.sqlite');
+  let db = new DatabaseSync(file);
+  t.after(async () => { db.close(); await rm(dir, { recursive: true }); });
+  let now = 100;
+  const create = () => new LoginLimiter({ database: () => db, accountLimit: 2, now: () => now });
+  const first = create();
+  for (let i = 0; i < 6; i++) assert.ok(first.check(String(i), 'one@example.test').allowed);
+  db.close();
+  db = new DatabaseSync(file);
+  const next = create();
+  assert.equal(next.check('new', 'one@example.test').allowed, false);
+  assert.ok(next.check('new', 'two@example.test').allowed);
+  now += 60000;
+  assert.ok(next.check('new', 'one@example.test').allowed);
+});
