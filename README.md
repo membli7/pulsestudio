@@ -4,11 +4,36 @@ Poppy is a local-first social planning workspace. Create drafts, edit photos, co
 
 ## Run
 
-Use Node 24, then `npm install` and `npm start`. Open the localhost URL printed in the terminal (normally http://127.0.0.1:8787). Create an account with an email and a password of at least 12 characters. The email is a local account identifier; password signup does not send verification mail. Password recovery is not implemented yet.
+Use Node 24, then `npm ci` and `npm start`. Open the localhost URL printed in the terminal (normally http://127.0.0.1:8787). Create an account with an email and a password of at least 12 characters. Password signup uses email as an unverified identifier.
+
+In **Settings → Account security**, generate a single-use recovery code with your current password and keep it in a password manager. **Forgot password?** requires your email and that saved code. There is no email reset. Changing or resetting the password signs out all Poppy sessions and invalidates the code. Generate a replacement after signing back in. Google users recover access through Google. **Sign out on all devices** leaves social platform sessions separate.
 
 `npm run api` starts the same server without rebuilding. For frontend development, run that server and `npm run web:dev` in separate terminals. Vite proxies API calls to port 8787, so keep that port available for development.
 
-The supported runtime is `scripts/start-local-server.mjs` -> `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. `src/server.js` is a compatibility entry for the same server. Historical Express middleware/routes and older Playwright adapters are retained for reference. The active browser controller is `src/posting/browserWorkflow.js`. Hosted Node access can be configured as described below; public deployment acceptance and the Docker artifact remain unfinished. The standalone Cloudflare worker does not provide the authenticated backend.
+The supported runtime is `scripts/start-local-server.mjs` → `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. Historical Express routes are retained for reference and their dependencies are excluded from the active manifest. The desktop browser controller uses Playwright from the development install. Hosted containers use Node's built-in SQLite and the user's companion. The standalone Cloudflare worker does not provide the authenticated backend.
+
+## Hosted container and offline recovery
+
+Build with `docker build -t poppy:check .`. On Linux or WSL run `bash tests/container-smoke.sh poppy:check` to rehearse startup, proxy headers, locking, shutdown, recreation and backup restoration with disposable volumes. The test uses an internal Docker network and a simulated proxy peer. Public TLS and live providers still need acceptance.
+
+For staging, use a private network shared with one HTTPS proxy. Substitute its actual network name, stable socket IP and studio domain. Configure the proxy as described below and forward to `poppy:8787`. Keep the API port private. Use one replica and a local named volume. The image runs as the Node user. The loopback-only Docker probe checks the HTTP listener and frontend entry file after storage ownership is acquired.
+
+```sh
+docker run -d --name poppy --network studio-private --stop-timeout 20 \
+  -e POPPY_PUBLIC_ORIGIN=https://studio.example.test -e POPPY_TRUSTED_PROXIES=172.28.0.2 \
+  -v poppy-data:/app/data poppy:check
+```
+
+For an offline backup, stop the API first. Use a fresh volume name for each snapshot and each restore. The backup process acquires the source ownership lock and takes SQLite snapshots. It removes login sessions and pending OAuth states from the snapshot. Restore checks the database list, SHA-256 checksums and SQLite integrity. Discard incomplete output if a command fails.
+
+```sh
+docker stop -t 20 poppy
+docker run --rm --network none -v poppy-data:/source -v poppy-snapshot-001:/app/data poppy:check node scripts/offline-snapshot.mjs backup
+docker start poppy
+docker run --rm --network none -v poppy-snapshot-001:/source:ro -v poppy-restored-001:/app/data poppy:check node scripts/offline-snapshot.mjs restore
+```
+
+Test the restored volume in isolation before switching over. A restore rolls back password and recovery-code changes made after the snapshot. Reconcile those changes before reopening access. Protect snapshots like production data and keep a separate encrypted off-host copy. The commands cover server SQLite databases only. Photos held exclusively in browser storage and social sessions remain on user devices.
 
 ## Backend process architecture
 

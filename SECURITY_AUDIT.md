@@ -1,5 +1,17 @@
 ﻿# Poppy security audit and production readiness
 
+## Follow-up on 14 December 2026
+
+**Hosted release remains on hold.** The findings below describe the earlier reviewed revision. See [the current readiness plan](PRODUCTION_READINESS_PLAN.md) for outstanding work.
+
+- P1–P3 now have a hosted companion model, trusted proxy validation, HTTPS cookies and exclusive SQLite ownership. The container rejected a competing owner. Actual public traffic and provider acceptance are outstanding.
+- P4 passed a local Node 24 Docker build and rehearsal under Ubuntu WSL. The non-root process served assets and the API to a simulated proxy peer, passed its internal probe and preserved an account and draft across container replacement.
+- P2/P5 recovery now includes password changes, hashed single-use recovery codes, revoking all sessions and offline SQLite snapshots. A disposable two-database restore passed. Password-registration email ownership, off-host recovery, capacity and monitoring remain open.
+- P6 passed clean installation, build and all 73 local tests including the corrected Calendar smoke check and browser recovery flow. GitHub Actions configuration is present. Remote CI execution and live integrations remain unverified.
+- A limited comparison of credential-like fields from root `.env` revisions `39e4dd5` and `6448846` found no exact match in local configuration. Provider revocation, deployment secrets and builder caches were outside that comparison.
+
+## Historical audit
+
 Date: 12 December 2026 (Africa/Nairobi). Reviewed commit: `f7bd110`.
 
 ## Verdict

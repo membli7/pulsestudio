@@ -1,28 +1,20 @@
 # Production readiness priorities
 
-Date: 12 December 2026 (Africa/Nairobi).
+Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
-Target: hosted production deployment. Updated from the code review and fresh verification of commit `7b73439` on 12 December 2026. `SECURITY_AUDIT.md` contains the earlier detailed audit; the verification below is the latest plan baseline.
+**Production remains on hold.** Stages 1–3 have local implementation coverage. Stage 4 passed on Ubuntu Docker through WSL. Stages 5 and 6 have working local checks. Public HTTPS, live providers, operational recovery and capacity still require evidence.
 
-**Current verdict: not ready for production.** Companion architecture, Stage 2 hosted authentication controls and Stage 3 single-process storage ownership are implemented and locally verified. Public acceptance, deployment and recovery gates remain open. Fixing Docker alone will not make the application production-ready.
+## Current verification baseline
 
-## Earlier verification baseline (before Stage 1/2 implementation)
+| Check | Result on 14 December |
+| --- | --- |
+| Clean installation and build | Isolated npm ci and Vite build passed. The editor dependency produced a styled-components peer warning. The largest JavaScript chunk was about 984 KB minified. |
+| Automated checks | 73 passed, zero failed. Includes 68 unit/API/process tests and five Chromium checks on synthetic or local pages. |
+| Container | Node 24 image built, ran as non-root and passed the internal health probe. A separate container simulated trusted proxy headers. Direct requests without the required proxy context were rejected. |
+| Storage | A competing server failed to acquire ownership. Clean shutdown and recreation preserved sign-in capability and a saved draft. |
+| Recovery | Backed up two disposable databases and restored them to a separate volume. Verified login and draft contents. Browser testing also verified a single-use password reset with the draft preserved. |
+| External acceptance | Public HTTPS, actual proxy configuration, real Google sign-in, social platform interaction, AI availability and remote CI remain unverified. |
 
-**Certain** means inspected source/configuration or a reproduced result. **Unverified** means acceptance evidence is still missing; it does not necessarily mean the feature is broken.
-
-| Check | Latest result | Remaining limitation |
-| --- | --- | --- |
-| `npm test` | 54 passed, 0 failed | Unit/API, mocked-provider and isolated-process coverage; not hosted acceptance. |
-| Production build | Passed into `.work/readiness-build` | JavaScript chunks approximately 643 KB and 1,122 KB minified; no performance benchmark. |
-| `npm audit --json` | Zero reported vulnerabilities | Root dependency graph only; not a container or comprehensive security scan. |
-| `node --test tests/browser-workflow.mjs` | 2 passed | Real Chromium with synthetic intercepted social pages; no live publishing. |
-| Browser smoke against fresh build | Original selector failed; disposable copy with `Reminders` changed to `Scheduled` passed completely | The tracked `tests/browser-smoke.mjs` remains unchanged and still needs correction. |
-| Publishing ownership reproduction | Confirmed a second service expires the first service's prepared approval | Integrity blocker remains open. |
-| Docker health probe reproduction | Unauthenticated request returned 401 | Deployment probe remains invalid. |
-
-Tests used in-memory databases or disposable fixtures. Initial test/build attempts encountered sandbox `spawn EPERM`; approved runs outside that sandbox succeeded. No application source or tracked tests were changed during that baseline verification; the later Stage 1/2 implementation updates below include source and test changes. Disposable smoke helpers only redirected the server to the fresh build and, for the successful diagnostic run, corrected the Calendar selector.
-
-Public deployment, container execution, clean installation, live Google sign-in, live social publishing, live AI service operation, backup restoration and load behavior remain **unverified**. Docker and Podman were unavailable in the review environment.
 
 ## 1. Critical — Implement the hosted browser workflow
 
@@ -30,7 +22,7 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 - Selected: users sign in, review the destination/account/media/audience, and submit directly in their own platform tabs. The companion opens tabs and fills explicitly selected empty editors. It does not verify manual publication or dispatch reminders.
 - Implemented: explicit companion mode, backend managed-browser guards, mode-aware interface and origin-specific extension packaging.
-- Remaining: public access/authentication acceptance (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. No hosted backend or live social publication was verified.
+- Remaining: public access/authentication acceptance (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. A local hosted-mode container was verified in Stage 4. Public deployment and live social publication remain unverified.
 
 **Verification:** 56 unit/API tests passed; production build passed into `.work/companion-build-current`; real Chromium synthetic HTTPS extension test passed for session checks, logout locking, account isolation and wrong-port rejection; companion UI test passed against the fresh build and isolated in-memory API. Stage 2 now implements explicit hosted access configuration, but public deployment and hosted acceptance remain unverified, so this gate is not complete.
 
@@ -62,44 +54,32 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 **Verification:** all **67 unit/API/process tests passed**, including four new ownership regressions and the corrected same-process recovery regression. Disk-backed tests used disposable directories and synthetic publishing workers; existing account data and live social platforms were not used. No frontend changes were made, so a new frontend build was not required.
 
-**Deployment constraint:** one API process per data directory on a local filesystem supporting SQLite locks. Shared/network filesystems, multi-host deployments and distributed job ownership are not supported. Verify the selected container volume's lock behavior during Stage 4. Older servers without this lock must be stopped before upgrading; the lock cannot coordinate with code that does not acquire it.
+**Deployment constraint:** one API process per data directory on a local filesystem supporting SQLite locks. Shared/network filesystems, multi-host deployments and distributed job ownership are not supported. The local Docker volume passed the Stage 4 ownership check. Recheck locking on the target host. Older servers without this lock must be stopped before upgrading; the lock cannot coordinate with code that does not acquire it.
 
-**Completion gate:** satisfied in the tested single-process/local-filesystem architecture: startup and recovery cannot invalidate another running instance's work or replay a submission. This is not evidence of live social publication or container-volume acceptance.
+**Completion gate:** satisfied in the tested single-process/local-filesystem architecture: startup and recovery cannot invalidate another running instance's work or replay a submission. The later container check is recorded in Stage 4. Live social publication remains unverified.
 
 ## 4. High — Produce a working deployment artifact
 
-**Status: open.** The Dockerfile uses Node 20 while the project recommends Node 24. Production-only installation omits Playwright, which is currently supplied through a development dependency. Chromium/system dependencies and browser interaction are not provisioned. The configured health URL returns 401 without authentication, and `curl` is not explicitly installed. Binding is now configurable in hosted mode; actual proxy/container networking remains unverified. Non-root storage permissions and browser-profile persistence remain unverified.
+**Locally complete on 14 December.** The hosted image uses Node 24, built-in SQLite and companion mode. The runtime excludes desktop browsers and npm modules. The image owns a writable local data volume and checks loopback GET /healthz. See README.md for deployment and backup commands.
 
-- Update the Docker runtime to a supported version and include required runtime dependencies.
-- Provision persistent writable storage with appropriate non-root permissions.
-- Correct health checks and verify network access through the intended deployment topology.
-- Install browser dependencies and provide an interaction path if required by the architecture selected in step 1.
-
-**Completion gate:** the actual container builds, starts, reports health correctly, shuts down safely and retains required data across restart.
+**Completion gate met for the tested Docker environment.** Repeat tests/container-smoke.sh on the target host and check the real HTTPS proxy and volume before public onboarding. Keep one API process per local volume.
 
 ## 5. High — Establish data and account recovery
 
-**Status: open.** Current-session logout/revocation has passing tests. Password recovery/change and a user-facing all-sessions revocation interface are absent. Backup restoration and historical credential remediation have not been independently verified.
+**Partially complete on 14 December.** Settings supports password changes, replacement single-use recovery codes and sign-out across devices. Recovery requires a previously saved code. Password changes and recovery revoke sessions and invalidate prior codes. Google accounts use provider recovery. An offline SQLite backup and restore rehearsal passed in Docker.
 
-- Implement backups and verify restoration into an isolated environment.
-- Define recovery objectives and operational ownership.
-- Implement password recovery/change and all-sessions revocation, preserving working current-session logout.
-- Define and test email verification before treating password-registration email addresses as verified identities.
-- Assess historical committed secrets immediately. If any remain valid in a deployed or shared environment, rotate them before further deployment work.
-- Assess historical repository and builder-cache exposure where applicable.
+- Define recovery objectives, retention and ownership. Schedule protected off-host backups and verify restoration from that storage.
+- Password signup still treats email as an unverified identifier. Establish ownership verification before relying on email for recovery or identity.
+- Two historical root .env revisions each contained two credential-like fields. No exact value matched local configuration in the limited comparison. Confirm provider revocation or rotate any still-valid exposed credentials. Assess repository and builder-cache exposure.
 
 **Completion gate:** a restore drill succeeds, users have a tested account-recovery path, sessions can be revoked, and historical credential exposure has been assessed and addressed.
 
 ## 6. High — Complete release validation
 
-**Status: partially verified locally; hosted acceptance remains open.** All 54 unit/API tests and both synthetic Chromium publishing tests pass. The full fresh-build smoke workflow passes after a selector correction in a disposable copy. No tracked `.github` CI workflow was found; external CI was not inspected.
+**Locally verified on 14 December.** The tracked Calendar smoke selector now uses Scheduled. The worker timeout regression isolates the intentional hang from process startup. The release workflow runs a clean install, build, unit/API tests, synthetic browser checks and container rehearsal.
 
-- Change the tracked smoke test's Calendar button selector from `Reminders` to `Scheduled`, then rerun that maintained test against a fresh build.
-- Maintain automated security regressions and browser checks as release checks.
-- Add CI/release automation for clean installation, unit/API tests, production build and synthetic browser checks. Include important companion/security regressions currently held in ignored audit fixtures; update obsolete assertions before adopting them.
-- Verify real Google sign-in and the chosen publishing workflow using controlled accounts.
-- Verify the optional AI service if it is enabled in the release.
-- Keep synthetic test results distinct from live integration acceptance.
+- Verify the GitHub Actions run and port remaining relevant ignored companion/security checks into maintained coverage.
+- Validate the public origin and actual proxy using controlled accounts. Exercise Google sign-in, the installed companion, manual review and submission, and AI if enabled. Keep synthetic and live results separate.
 
 **Completion gate:** complete end-to-end checks and controlled provider integration checks pass against the deployment candidate.
 
@@ -116,10 +96,10 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 ## 8. Lower — Clean up repository and frontend delivery
 
-**Status: open.** Git still tracks 8,430 files under `node_modules`. The production build succeeds but reports large chunks. Clean-install reproducibility remains unverified.
+**Status: open.** Git still tracks 8,430 files under `node_modules`. The production build succeeds but reports large chunks. A clean install and build passed in a disposable copy.
 
 - Remove tracked generated dependencies through a deliberate repository cleanup.
-- Verify clean installation and reproducible builds.
+- Keep clean-install checks running in CI and assess build reproducibility.
 - Reduce oversized frontend bundles where practical.
 - Align the README with the implemented hosted architecture and supported workflows.
 
@@ -127,7 +107,7 @@ Public deployment, container execution, clean installation, live Google sign-in,
 
 ## Release gate
 
-**Execution order:** decide and document the browser ownership/interaction model first. Implement public access/authentication and exclusive data-directory ownership, then produce and test the deployment artifact. Recovery, credential-exposure assessment and maintained test corrections can proceed alongside that work. Finish with controlled provider acceptance, restore/load drills and operational checks against the release candidate.
+**Next work** starts with public acceptance of the selected companion, proxy and storage model once staging is available. In parallel, finish the remaining recovery and release checks, then establish capacity controls and monitoring.
 
 Complete priorities 1–6 and establish the capacity controls in priority 7 before onboarding production users. Clean-install/build verification is also required through priority 6; generated-file cleanup and bundle optimization in priority 8 should not displace security, integrity and recovery work. Passing local and synthetic tests does not clear hosted release gates.
 
