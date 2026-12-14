@@ -9,6 +9,33 @@ const generating = new Set();
 const counts = new Map();
 let lowSpace = false;
 let journal;
+let destination;
+
+export function alertDestination(value) {
+  if (!value) return;
+  let url;
+  try { url = new URL(value); } catch {}
+  if (url?.protocol !== 'https:' || url.username || url.password || url.hash)
+    throw Error('POPPY_ALERT_WEBHOOK must be an HTTPS URL without credentials or fragments.');
+  return url;
+}
+
+export async function deliverAlert(url, { at, event, status, freeBytes }, send = fetch) {
+  // Exclude account, job and request details from external notifications.
+  const body = JSON.stringify({ at, service: 'poppy', event, status, freeBytes });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const result = await send(url, { method: 'POST', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(4000) });
+      await result.body?.cancel();
+      if (result.ok) return true;
+      if (result.status < 500 && result.status !== 429) break;
+    } catch { /* Do not log the URL or provider response. */ }
+    if (!attempt) await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  console.warn(JSON.stringify({ service: 'poppy', event: 'alert_delivery_failed', source: event }));
+  return false;
+}
 
 export function signal(event, detail = {}) {
   const count = (counts.get(event) || 0) + 1;
@@ -17,6 +44,7 @@ export function signal(event, detail = {}) {
   if (count !== 1) return;
   const line = JSON.stringify({ at: new Date().toISOString(), service: 'poppy', event, ...detail });
   console.warn(line);
+  if (destination) void deliverAlert(destination, JSON.parse(line));
   if (!journal) return;
   try {
     if (statSync(journal, { throwIfNoEntry: false })?.size >= 1024 * 1024)
@@ -43,6 +71,7 @@ export function sampleDisk(directory, inspect = statfsSync) {
 
 export function monitor(directory) {
   if (!directory) return;
+  destination = alertDestination(process.env.POPPY_ALERT_WEBHOOK);
   journal = path.join(directory, 'alerts.jsonl');
   sampleDisk(directory);
   setInterval(() => {
