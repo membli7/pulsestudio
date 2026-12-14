@@ -35,6 +35,27 @@ docker run --rm --network none -v poppy-snapshot-001:/source:ro -v poppy-restore
 
 Test the restored volume in isolation before switching over. A restore rolls back password and recovery-code changes made after the snapshot. Reconcile those changes before reopening access. Protect snapshots like production data and keep a separate encrypted off-host copy. The commands cover server SQLite databases only. Photos held exclusively in browser storage and social sessions remain on user devices.
 
+## Capacity and monitoring
+
+These initial limits assume one hosted Node process per local volume. Validate them against the expected workspace sizes, hosting memory and traffic before launch.
+
+| Resource | Behavior at the limit |
+| --- | --- |
+| API traffic | Up to 32 active API requests per process. Further requests receive 503 with a two-second retry interval. The internal health probe stays available. |
+| Workspace traffic | Each signed-in account has 240 workspace requests per minute, shared across sessions. Excess requests receive 429 and Retry-After. Sign-out and account access remain separate. |
+| AI | Ten starts per minute per account, one active per account, four per process. Text responses over 64 KiB and images over 4 MiB are rejected with 502, including streamed responses without a size header. |
+| Hosted SQLite | Up to 16 open workspace databases plus authentication and the separate ownership lock. Idle connections are evicted first. If all are busy, a new workspace receives 503. |
+| Workspace storage | Hosted workspaces have a 64 MiB SQLite page budget and 2,000 rows per collection of posts, ideas or shortcuts. Excess writes return 507. Existing larger databases are preserved. Allow extra space for SQLite journals, authentication, logs and backups. |
+| Disk reserve | Below 512 MiB available on the data volume, hosted signup and workspace content writes pause. Read and deletion routes stay available. Space is sampled at startup and every minute. |
+
+List requests accept `limit` (1–100, default 50) and `before` (the previous response's `next` cursor). A null cursor ends the list. Pages use newest insertion first and aim for 2 MiB, allowing an oversized first record. The app collects all pages for reminders and analytics, using `summary=1` to omit post images. Editing retrieves the attachment from the individual post endpoint.
+
+Collect stdout and stderr from the API container. Filter JSON lines by `service=poppy`. Each event emits its first warning immediately and a `capacity` summary every minute reports event counts, free space, process memory and active AI requests. Counters reset on restart. Route these events to the operator and test delivery in staging.
+
+- For `low_disk`, `storage_full` or `disk_check_failed`, check volume space, mount permissions and the workspace budget. Preserve SQLite files and journals.
+- For `api_overload`, `workspace_throttled` or repeated `server_error`, inspect load and upstream availability. Honor Retry-After. Avoid running extra servers on the same volume.
+- For `browser_worker_lost`, `review_submission` or `unresolved_on_open`, check the platform and reconcile publishing history before retrying. These events concern the desktop worker or historical jobs. Hosted companion submissions remain manual.
+
 ## Backend process architecture
 
 ### Selected hosted architecture: browser companion
