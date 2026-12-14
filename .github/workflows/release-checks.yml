@@ -16,7 +16,9 @@ jobs:
       - name: Keep generated files out of version control
         run: test -z "$(git ls-files -- node_modules dist)"
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run build
+      - run: node scripts/check-bundle.mjs
       - run: npx --no-install playwright install --with-deps chromium
       - run: node --test --test-concurrency=2 tests/*.test.mjs tests/browser-smoke.mjs tests/browser-workflow.mjs tests/companion-browser.mjs tests/companion-ui.mjs
         env:
@@ -24,4 +26,5 @@ jobs:
       - run: docker build -t poppy:check .
       - run: bash tests/container-smoke.sh poppy:check
       - run: docker pull nginx:stable-alpine
+      - run: bash tests/compose-smoke.sh poppy:check
       - run: node --test tests/localhost-https.mjs
