@@ -87,6 +87,12 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   const channelResponse = await call('default/channels', 'POST', { platform: 'instagram', handle: '@test' }, firstCookie);
   assert.equal(channelResponse.status, 201);
   const { channel } = await channelResponse.json();
+  const route = 'default/channels/' + channel.id;
+  assert.equal((await call(route, 'PATCH', { handle: '@renamed' }, firstCookie)).status, 200);
+  assert.equal((await call(route, 'PUT', { platform: 'x', handle: '@wrong' }, firstCookie)).status, 400);
+  assert.equal((await call(route, 'PATCH', { handle: '@other' }, secondCookie)).status, 404);
+  const accounts = (await (await call('default/channels', 'GET', null, firstCookie)).json()).channels;
+  assert.deepEqual(accounts.map(c => [c.id, c.handle]), [[channel.id, '@renamed']]);
   assert.equal((await (await call(`default/channels/${channel.id}/browser/status`, 'GET', null, firstCookie)).json()).status, 'closed');
   assert.equal((await call(`default/channels/${channel.id}/browser/open`, 'POST', {}, secondCookie)).status, 404);
   assert.equal((await call(`default/channels/${channel.id}/browser/confirm`, 'POST', { confirmed: true, reviewId: 'invented' }, firstCookie)).status, 409);

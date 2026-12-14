@@ -371,6 +371,15 @@ export async function localApi(request, { clientAddress = 'local', config = host
       if (!text(body.text)) return json({ error: 'Write an idea first.' }, 400);
       workspace.prepare(`INSERT INTO ideas VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,text=excluded.text`).run(itemId,user.id,text(body.title,100) || 'Untitled idea',text(body.text),now);
     } else {
+      if (id) {
+        if (!['PUT', 'PATCH'].includes(request.method)) return json({ error: 'Use PUT or PATCH to rename an account.' }, 405);
+        const channel = workspace.prepare('SELECT * FROM channels WHERE id=?').get(id);
+        const label = text(body.handle, 100);
+        if (!label || (body.platform !== undefined && body.platform !== channel.platform))
+          return json({ error: 'Enter an account label and keep the existing platform.' }, 400);
+        workspace.prepare('UPDATE channels SET name=?, handle=?, updated_at=? WHERE id=?').run(label, label, now, id);
+        return json({ channel: normalize({ ...channel, name: label, handle: label, updated_at: now }) });
+      }
       if (!Object.hasOwn(SUPPORTED_PLATFORMS, body.platform) || !text(body.handle,100)) return json({ error: 'Choose a platform and account label.' }, 400);
       workspace.prepare(`INSERT INTO channels (id,user_id,service,platform,name,handle,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'browser-assisted',?,?)`).run(itemId,user.id,body.platform,body.platform,text(body.handle,100),text(body.handle,100),now,now);
     }
