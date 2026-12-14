@@ -242,7 +242,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
     publishingJobs.init(workspace);
     if (config.origin) boundStorage(workspace);
     if (resource === 'posts' && id === 'batch' && request.method === 'POST') {
-      const { platforms, dates, text: caption, imageUrl = '', batchId } = await bodyOf(request);
+      const { platforms, dates, text: caption, imageUrl = '', batchId, channelId } = await bodyOf(request);
       const valid = Array.isArray(platforms) && platforms.length > 0 && platforms.length <= Object.keys(SUPPORTED_PLATFORMS).length &&
         new Set(platforms).size === platforms.length &&
         platforms.every(key => typeof key === 'string' && Object.hasOwn(SUPPORTED_PLATFORMS, key));
@@ -259,6 +259,9 @@ export async function localApi(request, { clientAddress = 'local', config = host
           new Set(dates.map(Date.parse)).size !== dates.length || typeof batchId !== 'string' || !/^[a-f0-9-]{36}$/.test(batchId)) {
         return json({ error: 'Choose up to seven distinct future times.' }, 400);
       }
+      if (channelId !== undefined && (typeof channelId !== 'string' ||
+          !workspace.prepare('SELECT 1 FROM channels WHERE id=? AND platform=?').get(channelId, platforms[0])))
+        return json({ error: 'Select an account for the first platform.' }, 400);
       const now = new Date().toISOString();
       const insert = workspace.prepare(`INSERT INTO posts
         (id,user_id,title,text,image_url,channel_id,platform,status,due_at,created_at,updated_at)
@@ -266,7 +269,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
       workspace.exec('BEGIN IMMEDIATE');
       try {
         workspace.exec('CREATE TABLE IF NOT EXISTS batches (id TEXT PRIMARY KEY, digest TEXT NOT NULL)');
-        const digest = hash(JSON.stringify([platforms, dates, caption, imageUrl]));
+        const digest = hash(JSON.stringify([platforms, dates, caption, imageUrl, ...(channelId ? [channelId] : [])]));
         const prior = workspace.prepare('SELECT digest FROM batches WHERE id=?').get(batchId);
         if (!prior) {
           if (config.origin) checkRows(workspace, 'posts', dates.length * platforms.length);
@@ -274,7 +277,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
           for (const platform of platforms) {
             for (const date of dates) {
               insert.run('post-' + token(), user.id, caption.slice(0,72), caption, imageUrl,
-                platform, platform, new Date(date).toISOString(), now, now);
+                platform === platforms[0] && channelId ? channelId : platform, platform, new Date(date).toISOString(), now, now);
             }
           }
         }

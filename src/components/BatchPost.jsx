@@ -4,7 +4,7 @@ import { requestJson } from '../lib/api.js';
 import { companion } from '../lib/companion.js';
 import { localDateTimeToNairobiIso, nowPlusOneDayNairobiInput } from '../lib/format.js';
 
-export default function BatchPost({ text, imageUrl, platform, onCancel }) {
+export default function BatchPost({ text, imageUrl, platform, channelId, onCancel }) {
   const [extra, setExtra] = useState([]);
   const [start, setStart] = useState(nowPlusOneDayNairobiInput);
   const [days, setDays] = useState([0]);
@@ -37,7 +37,7 @@ export default function BatchPost({ text, imageUrl, platform, onCancel }) {
       if (schedule) {
         await requestJson('/api/default/posts/batch', {
           method: 'POST',
-          body: JSON.stringify({ batchId, platforms, text, imageUrl, dates: days.map(day => dates[day]) }),
+          body: JSON.stringify({ batchId, platforms, channelId, text, imageUrl, dates: days.map(day => dates[day]) }),
         });
         window.dispatchEvent(new Event('poppy:posts-changed'));
         onCancel();

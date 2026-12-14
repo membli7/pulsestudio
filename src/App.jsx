@@ -183,7 +183,7 @@ useEffect(() => {
       text: input.text || '',
       imageUrl: input.imageUrl || '',
       platform: input.platform || input.channelId || 'x',
-      channelId: input.platform || input.channelId || 'x',
+      channelId: input.channelId || input.platform || 'x',
       status: isScheduled ? 'scheduled' : 'draft',
       dueAt: input.dueAt || null,
       createdAt: input.createdAt || new Date().toISOString(),

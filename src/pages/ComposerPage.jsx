@@ -35,7 +35,7 @@ export default function ComposerPage({
   const [draftId, setDraftId] = useState(editingPost?.id);
   const [text, setText] = useState(editingPost?.text || initialText);
   const [platform, setPlatform] = useState(editingPost?.platform || editingPost?.channelId || 'x');
-  const [browserChannelId, setBrowserChannelId] = useState('');
+  const [browserChannelId, setBrowserChannelId] = useState(editingPost?.channelId || '');
   const browserChannels = channels.filter(channel => channel.platform === platform);
   const browserChannel = browserChannels.find(channel => channel.id === browserChannelId) || browserChannels[0];
   const [mode, setMode] = useState(editingPost?.dueAt ? 'scheduled' : 'now');
@@ -52,14 +52,6 @@ export default function ComposerPage({
   const [aiCooldown, setAiCooldown] = useState(0);
 
   const instagramChannels = channels.filter((c) => c.service === 'instagram' || c.platform === 'instagram');
-  const [selectedHandle, setSelectedHandle] = useState(editingPost?.handle || instagramChannels[0]?.handle || '');
-
-  useEffect(() => {
-    if (!selectedHandle && instagramChannels.length > 0) {
-      setSelectedHandle(instagramChannels[0].handle);
-    }
-  }, [instagramChannels, selectedHandle]);
-
   const currentPlatformMeta = getPlatformMeta(platform);
   const charLimit = currentPlatformMeta.charLimit || 5000;
   const isOverLimit = text.length > charLimit;
@@ -97,8 +89,7 @@ export default function ComposerPage({
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
-      handle: platform === 'instagram' ? selectedHandle : undefined,
-      channelId: platform === 'instagram' && selectedHandle ? selectedHandle : platform,
+      channelId: browserChannel?.id || platform,
       imageUrl,
       status: mode === 'scheduled' ? 'scheduled' : 'draft',
       dueAt: mode === 'scheduled' ? localDateTimeToNairobiIso(dueAt) : null,
@@ -131,8 +122,7 @@ export default function ComposerPage({
       title: text.trim().slice(0, 72),
       text: text.trim(),
       platform,
-      handle: platform === 'instagram' ? selectedHandle : undefined,
-      channelId: platform === 'instagram' && selectedHandle ? selectedHandle : platform,
+      channelId: browserChannel?.id || platform,
       imageUrl,
       status: 'draft',
       dueAt: null,
@@ -264,12 +254,12 @@ export default function ComposerPage({
                 {instagramChannels.length > 0 ? (
                   <select
                     id="ig-handle-select"
-                    value={selectedHandle}
-                    onChange={(e) => setSelectedHandle(e.target.value)}
+                    value={browserChannel?.id || ''}
+                    onChange={(e) => setBrowserChannelId(e.target.value)}
                     style={{ width: '100%' }}
                   >
                     {instagramChannels.map((c) => (
-                      <option key={c.id} value={c.handle}>
+                      <option key={c.id} value={c.id}>
                         {c.name || c.handle} (browser shortcut)
                       </option>
                     ))}
@@ -363,7 +353,7 @@ export default function ComposerPage({
             <div className="input-with-icon"><Icon name="link" size={18} /><input id="image-url" name="imageUrl" type="text" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://your-image-url.jpg or data:image/..." /></div>
           </div>
 
-          <BatchPost text={text} imageUrl={imageUrl} platform={platform} onCancel={onCancel} />
+          <BatchPost channelId={browserChannel?.id} text={text} imageUrl={imageUrl} platform={platform} onCancel={onCancel} />
           {/* Publish timing options */}
           <fieldset className="field-group composer-options">
             <legend>Next step</legend>

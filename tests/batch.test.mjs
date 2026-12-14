@@ -33,6 +33,11 @@ test('week batches validate every destination, isolate users and tolerate replay
   assert.equal((await submit({ text: 'Changed' })).status, 409);
   assert.equal((await list(cookie)).length, 42);
   assert.equal((await list(other)).length, 0);
+  const account = await call('default/channels', cookie, { platform: 'telegram', handle: '@second' });
+  const channelId = (await account.json()).channel.id;
+  assert.equal((await submit({ batchId: crypto.randomUUID(), channelId, dates: dates.slice(0,1) })).status, 200);
+  assert.equal((await list(cookie)).filter(p => p.channelId === channelId).length, 1);
+  assert.equal((await submit({ channelId, platforms: ['instagram'] })).status, 400);
 });
 
 test('companion limits navigation and consumes selected editors once', async () => {
