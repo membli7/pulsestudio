@@ -75,10 +75,14 @@ test('running hosted server validates proxy headers and isolates client login li
       for (let i = 0; i < 32; i++) {
         const req = httpRequest('http://127.0.0.1:' + port + '/api/auth/logout', {
           method: 'POST', agent: false, headers: { Host: 'studio.example.test', 'X-Forwarded-Proto': 'https',
-            'X-Forwarded-For': '192.0.2.1', Origin: origin, 'Content-Length': '2' },
+            'X-Forwarded-For': '192.0.2.1', Origin: origin, Expect: '100-continue', 'Content-Length': '2' },
         });
         const result = once(req, 'response').then(([response]) => { response.resume(); return response.statusCode; });
         open.push({ req, result });
+        // A local write callback alone does not establish that the server received the headers.
+        const accepted = once(req, 'continue');
+        req.flushHeaders();
+        await accepted;
         await new Promise((resolve, reject) => req.write('{', error => error ? reject(error) : resolve()));
       }
       const overloaded = await call('/api/auth/config');
