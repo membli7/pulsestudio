@@ -4,7 +4,7 @@ Updated 15 December 2026. This merges both audit files and the latest security r
 
 The original reports in Phase 5 retain their review dates. Later follow-ups supersede earlier defect descriptions. Historical local Docker, restore and loopback HTTPS successes do not establish current public deployment acceptance.
 
-## Phase 1 ? Identity, credentials and workspace isolation
+## Phase 1 - Identity, credentials and workspace isolation
 
 **Partially complete.** Project finding 01 was fixed in 7121b2c. Displayed-owner checks and focus revalidation address stale account tabs. Existing protections include scrypt password hashing, hashed sessions, secure hosted cookies, OAuth PKCE/state, session revocation, origin validation and explicit proxy trust.
 
@@ -12,13 +12,15 @@ The original reports in Phase 5 retain their review dates. Later follow-ups supe
 
 - **SEC-02, high for public registration, open.** Password signup grants access before email ownership verification. Implement verification and test expiry, replay and legitimate-owner recovery.
 
-- **SEC-05, medium, conditional.** Authentication limits are process-local and reset on restart. Establish persistent abuse controls before scaling and verify distributed-attempt resistance.
+- **SEC-05, locally verified.** SQLite counters survive reopening. The default cross-client limit is 60 attempts per email per minute, alongside client limits. This can temporarily throttle legitimate users. Multi-host operation remains unverified.
+
+**15 December verification.** All 18 targeted authentication tests passed locally, including database reopening, expiry, cross-client limits, session revocation, proxy validation and workspace isolation. Password registration still opens a session immediately. SMTP credentials, historical revocation evidence and intended-host acceptance remain outstanding.
 
 **Completion gate.** Record credential revocation evidence, verified email flows, session revocation, workspace isolation and abuse tests on the intended host. Covers historical P2 and credential exposure.
 
-## Phase 2 ? Content integrity and publishing correctness
+## Phase 2 - Content integrity and publishing correctness
 
-**Code fixes complete locally. Live acceptance open.** Preserve the following regression coverage.
+**Code fixes complete locally. Live acceptance open.** On 15 December all 13 targeted publishing checks passed, including Chromium with synthetic social pages, companion isolation, reminders, single-use confirmation and disk-backed process restart recovery. No live publication was attempted. Preserve the following regression coverage.
 
 | Finding | Fix | Commit |
 | --- | --- | --- |
@@ -35,7 +37,7 @@ Previously corrupted images cannot be reconstructed from truncated saved values.
 
 **Completion gate.** Use authorized accounts to verify destination, caption, media, reminder delivery and platform results. Preserve approval expiry, single-use confirmation and unknown-outcome recovery without automatic replay. Covers publishing aspects of historical P1/P3.
 
-## Phase 3 ? Privacy, retention and recovery
+## Phase 3 - Privacy, retention and recovery
 
 **Open security work with local recovery controls already implemented.**
 
@@ -53,7 +55,7 @@ Existing companion captions, clips and editor grants are scoped to account and s
 
 **Completion gate.** Verify shared-device cleanup, AI disclosures, encrypted off-host restoration and post-restore credentials. Record recovery objectives and operational ownership. Covers recovery aspects of historical P5.
 
-## Phase 4 ? Hosted deployment, capacity and operations
+## Phase 4 - Hosted deployment, capacity and operations
 
 **Locally exercised. Public acceptance remains open.** Use the authenticated Node backend, exact public HTTPS origin, one trusted TLS proxy and companion mode. The standalone Cloudflare worker does not replace the Node backend. Complete origin-specific extension distribution.
 
@@ -65,7 +67,7 @@ Pagination, bounded database connections, workspace quotas, request limits, AI s
 
 **Completion gate.** Demonstrate hosted authentication/isolation, safe saturation and recovery, persistent container restart, alert receipt and an off-host restore. Covers historical P1/P3/P4 and capacity aspects of P5.
 
-## Phase 5 ? Release assurance, product completion and evidence
+## Phase 5 - Release assurance, product completion and evidence
 
 **Local baseline passed. External acceptance remains open.** Run clean installation/build, remote CI, fresh dependency and image advisory scans and authorized live integration checks for Google, social workflows and optional AI. The latest security review inspected 251 lockfile entries with integrity hashes and five installation scripts. No fresh advisory scan was performed.
 
