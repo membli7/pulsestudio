@@ -1,6 +1,6 @@
 # Production readiness priorities
 
-Updated 14 December 2026 (Africa/Nairobi) for hosted production.
+Updated 14 December 2026 (Africa/Nairobi). The current scope is localhost. Hosted production remains a future target.
 
 **Production remains on hold.** Stages 1–3 have local implementation coverage. Stage 4 passed on Ubuntu Docker through WSL. Stages 5–7 have working local checks. Stage 8 passed locally. Public HTTPS, live providers, operational recovery, target-host capacity and operator alert delivery still require evidence.
 
@@ -9,11 +9,11 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 | Check | Result on 14 December |
 | --- | --- |
 | Clean installation and build | Isolated npm ci and Vite build passed. The editor dependency produced a styled-components peer warning. The largest JavaScript chunk is 336 KB minified. All 17 frontend files matched by SHA-256 across Windows and Linux Docker. |
-| Automated checks | 78 passed, zero failed. Includes 73 unit/API/process tests and five Chromium checks on synthetic or local pages. |
-| Container | Node 24 image built, ran as non-root and passed the internal health probe. A separate container simulated trusted proxy headers. Direct requests without the required proxy context were rejected. |
+| Automated checks | 79 checks passed in the main release command. A separate Chromium test passed against the real localhost HTTPS stack. |
+| Container | Node 24 image built, ran as non-root and passed the internal health probe. A real Nginx container terminated TLS on loopback, forwarded to the private API and blocked public access to the internal health route. |
 | Storage | A competing server failed to acquire ownership. Clean shutdown and recreation preserved sign-in capability and a saved draft. |
 | Recovery | Backed up two disposable databases and restored them to a separate volume. Verified login and draft contents. Browser testing also verified a single-use password reset with the draft preserved. |
-| External acceptance | Public HTTPS, actual proxy configuration, real Google sign-in, social platform interaction, AI availability and remote CI remain unverified. |
+| External acceptance | Deferred while the target is localhost. Public DNS, production certificates and proxy settings, Google sign-in, social platform interaction, AI availability and remote CI remain unverified. |
 
 
 ## 1. Critical — Implement the hosted browser workflow
@@ -22,7 +22,7 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 - Selected: users sign in, review the destination/account/media/audience, and submit directly in their own platform tabs. The companion opens tabs and fills explicitly selected empty editors. It does not verify manual publication or dispatch reminders.
 - Implemented: explicit companion mode, backend managed-browser guards, mode-aware interface and origin-specific extension packaging.
-- Remaining: public access/authentication acceptance (priority 2), deployment packaging/distribution, and a controlled hosted end-to-end acceptance check. A local hosted-mode container was verified in Stage 4. Public deployment and live social publication remain unverified.
+- Local acceptance passed with the packaged extension, built studio, Nginx and real API. The test verified caption transfer, private reply locking on logout, rejection of signed-out composition and a clean second workspace. Browser traffic to social sites was blocked. The default local companion ZIP was checked for its manifest, files and origin. Public distribution and live platform acceptance remain deferred.
 
 **Verification:** 56 unit/API tests passed; production build passed into `.work/companion-build-current`; real Chromium synthetic HTTPS extension test passed for session checks, logout locking, account isolation and wrong-port rejection; companion UI test passed against the fresh build and isolated in-memory API. Stage 2 now implements explicit hosted access configuration, but public deployment and hosted acceptance remain unverified, so this gate is not complete.
 
@@ -39,7 +39,7 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 **Verification:** 63 unit/API/process tests passed, including seven new hosted regressions. Production build passed into `.work/stage2-build` with the existing large-chunk warning. Real Chromium against the fresh build on an intercepted synthetic HTTPS origin passed sign-in, Secure/HttpOnly/SameSite cookie checks, companion controls, draft saving and logout. The separate running-server check exercised the actual HTTP adapter with synthetic proxy headers. Tests used in-memory databases or disposable fixtures. Initial sandbox process spawning failed with EPERM; approved runs completed.
 
-**Remaining:** configure the real domain, TLS proxy and network restrictions; repeat authentication, origin/proxy spoofing, client throttling and tenant-isolation acceptance through that deployment. Public DNS/certificates/proxy operation and live OAuth were not verified. No public deployment, existing `.env` change or account-data migration was performed.
+**Local acceptance passed.** The disposable loopback HTTPS rehearsal verified the certificate, HSTS, Secure and HttpOnly session cookie with SameSite=Lax, signup, draft saving, logout and workspace isolation. Repeat on the eventual public domain with the production certificate, proxy controls, network restrictions and provider configuration.
 
 **Completion gate:** public-domain access works securely, one client's failed logins cannot block every user, and users cannot access another workspace. Local checks do not close this public acceptance gate.
 
@@ -68,7 +68,8 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 **Partially complete on 14 December.** Settings supports password changes, replacement single-use recovery codes and sign-out across devices. Recovery requires a previously saved code. Password changes and recovery revoke sessions and invalidate prior codes. Google accounts use provider recovery. An offline SQLite backup and restore rehearsal passed in Docker.
 
-- Define recovery objectives, retention and ownership. Schedule protected off-host backups and verify restoration from that storage.
+- Local offline backup and restore now support explicit folders. The drill verified refusal of active data, existing destinations, corrupted snapshots and incomplete startup. The original sessions survived in the source and were absent from the restored copy. See the [local recovery procedure](README.md#local-recovery-and-https-checks).
+- Before hosting, define recovery objectives, retention and ownership. Schedule protected off-host backups and verify restoration from that storage.
 - Password signup still treats email as an unverified identifier. Establish ownership verification before relying on email for recovery or identity.
 - Two historical root .env revisions each contained two credential-like fields. No exact value matched local configuration in the limited comparison. Confirm provider revocation or rotate any still-valid exposed credentials. Assess repository and builder-cache exposure.
 
@@ -78,7 +79,7 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 **Locally verified on 14 December.** The tracked Calendar smoke selector now uses Scheduled. The worker timeout regression isolates the intentional hang from process startup. The release workflow runs a clean install, build, unit/API tests, synthetic browser checks and container rehearsal.
 
-- Verify the GitHub Actions run and port remaining relevant ignored companion/security checks into maintained coverage.
+- The maintained localhost HTTPS test now covers the former ignored companion checks, including reply isolation and signed-out rejection. Confirm the GitHub Actions run when remote validation resumes.
 - Validate the public origin and actual proxy using controlled accounts. Exercise Google sign-in, the installed companion, manual review and submission, and AI if enabled. Keep synthetic and live results separate.
 
 **Completion gate:** complete end-to-end checks and controlled provider integration checks pass against the deployment candidate.
@@ -89,7 +90,8 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 - Verified 102 posts across pages, attachment retrieval and isolation, rollback after a storage limit, low-space recovery, AI stream cancellation, and eviction and reopening of idle databases.
 - A running API rejected the 33rd overlapping request with 503 and recovered after the others completed. In Docker, 160 summary reads at concurrency eight on a single small workspace had a 34.7 ms 95th percentile. Exceeding 240 workspace calls produced 429 with Retry-After and a structured warning. Recreating the container and restoring the backup both preserved the fixture.
-- Remaining acceptance requires representative users, media sizes and sustained load on the target host. Connect the JSON events to an operator destination and confirm delivery. Local logs alone do not establish notification delivery.
+- A second local rehearsal stored 21 synthetic 1 MiB attachments and made 120 summary reads through TLS at concurrency six. The 95th percentile was 477.7 ms while other suites ran. The summaries omitted media and individual retrieval preserved the full payload. Docker recorded the 429 event in both stderr and the rotating local alert journal. These are local observations, not hosting performance targets.
+- Remaining acceptance requires sustained load on the target host and verified external operator notifications.
 
 **Completion gate:** capacity limits are documented and tested, overload fails predictably, and operators receive actionable failure alerts.
 
@@ -103,7 +105,7 @@ The photo editor loads on demand. Its advanced tools use separate canvas and con
 
 ## Release gate
 
-**Next work** covers public acceptance of the selected companion, proxy and storage model, operational recovery, remote CI, live provider checks, load validation and operator alert delivery.
+**Local workflow verified.** Keep the server on loopback for the current scope. When hosting resumes, complete public acceptance, protected off-host recovery, historical credential review, remote CI, live provider checks, target-host load validation and operator alert delivery.
 
 Complete priorities 1–6 and establish the capacity controls in priority 7 before onboarding production users. Clean-install/build verification is also required through priority 6; generated-file cleanup and bundle optimization in priority 8 should not displace security, integrity and recovery work. Passing local and synthetic tests does not clear hosted release gates.
 

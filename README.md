@@ -12,6 +12,20 @@ In **Settings → Account security**, generate a single-use recovery code with y
 
 The supported runtime is `scripts/start-local-server.mjs` → `src/localApi.js`, with `worker/index.js` providing the optional AI proxy. Historical Express routes are retained for reference and their dependencies are excluded from the active manifest. The desktop browser controller uses Playwright from the development install. Hosted containers use Node's built-in SQLite and the user's companion. The standalone Cloudflare worker does not provide the authenticated backend.
 
+## Local recovery and HTTPS checks
+
+For a local password account, keep the single-use recovery code outside this computer. For a database backup, stop the local API and run the following from the project root with Node 24. Substitute your configured data folder if you set `POPPY_DATA_DIR`. Use a new directory name each time.
+
+```powershell
+New-Item -ItemType Directory -Force backups
+node scripts/offline-snapshot.mjs backup data backups/snapshot-001
+node scripts/offline-snapshot.mjs restore backups/snapshot-001 restored-data
+```
+
+The restore command creates a separate copy. To check it without switching the normal installation, open a separate PowerShell window, set `$env:POPPY_DATA_DIR = (Resolve-Path restored-data).Path` and `$env:POPPY_PORT = '18788'`, then run `npm run api`. Use a separate browser profile to sign in at http://127.0.0.1:18788 and verify the expected drafts. Cookies for 127.0.0.1 are shared across ports in the same profile. Close the test server and that shell when finished. Keep the original folder until recovery is confirmed. Snapshot folders and interrupted outputs are blocked from normal startup. Local snapshots contain sensitive unencrypted data and require protected storage. Operations alerts and device-side photos are excluded.
+
+For a disposable HTTPS rehearsal, build the Docker image as `poppy:check`, pull `nginx:stable-alpine` in the same Docker engine and run `node --test tests/localhost-https.mjs` from the project root. Windows uses the Ubuntu WSL distribution. The test needs OpenSSL, curl, Docker and Playwright Chromium. It publishes a random loopback port, creates a one-day certificate, checks it with curl and pins its key in the test browser. It runs with a disposable volume and removes the test stack on exit. It does not change the system trust store. The regular local companion uses http://127.0.0.1:8787.
+
 ## Hosted container and offline recovery
 
 Build with `docker build -t poppy:check .`. On Linux or WSL run `bash tests/container-smoke.sh poppy:check` to rehearse startup, proxy headers, locking, shutdown, recreation and backup restoration with disposable volumes. The test uses an internal Docker network and a simulated proxy peer. Public TLS and live providers still need acceptance.
@@ -50,7 +64,7 @@ These initial limits assume one hosted Node process per local volume. Validate t
 
 List requests accept `limit` (1–100, default 50) and `before` (the previous response's `next` cursor). A null cursor ends the list. Pages use newest insertion first and aim for 2 MiB, allowing an oversized first record. The app collects all pages for reminders and analytics, using `summary=1` to omit post images. Editing retrieves the attachment from the individual post endpoint.
 
-Collect stdout and stderr from the API container. Filter JSON lines by `service=poppy`. Each event emits its first warning immediately and a `capacity` summary every minute reports event counts, free space, process memory and active AI requests. Counters reset on restart. Route these events to the operator and test delivery in staging.
+Collect stdout and stderr from the API container. Filter JSON lines by `service=poppy`. Each event emits its first warning immediately and a `capacity` summary every minute reports event counts, free space, process memory and active AI requests. Counters reset on restart. The API also records timestamped warnings in `alerts.jsonl` under the data directory. It rotates the file at 1 MiB and keeps one prior file. Use `Get-Content data/alerts.jsonl -Tail 20` after the first local alert. If the journal cannot be written, stderr reports `alert_write_failed`. Route these events to the operator and test delivery in staging.
 
 - For `low_disk`, `storage_full` or `disk_check_failed`, check volume space, mount permissions and the workspace budget. Preserve SQLite files and journals.
 - For `api_overload`, `workspace_throttled` or repeated `server_error`, inspect load and upstream availability. Honor Retry-After. Avoid running extra servers on the same volume.
