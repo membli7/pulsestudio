@@ -68,7 +68,7 @@ export default function CalendarPage({ alarmsReady, posts = [], localDrafts = []
               <div className="schedule-card__time">
                 <span className="schedule-card__date"><Icon name={isDraft ? 'pencil' : 'calendar'} size={17} /></span>
                 <strong>{formatDate(item.dueAt || item.createdAt, { time: false })}</strong>
-                <span>{item.dueAt ? formatDate(item.dueAt) : 'Saved locally'}</span>
+                <span>{item.dueAt ? formatDate(item.dueAt) : 'Saved in workspace'}</span>
               </div>
               <div className="schedule-card__content">
                 <div className="schedule-card__meta">

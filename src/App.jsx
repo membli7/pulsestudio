@@ -242,15 +242,13 @@ useEffect(() => {
     if (!post?.id) return;
     const local = post.isLocalDraft || localDrafts.some((item) => item.id === post.id);
     const itemText = String(post.text || 'this item').replace(/\s+/g, ' ').slice(0, 110);
-    const confirmation = local
-      ? `Delete this local draft from this device?\n\n"${itemText}"`
-      : `Delete this local item?\n\n"${itemText}"`;
+    const confirmation = 'Delete this item from your Poppy workspace? This cannot be undone. It will not remove a post from a social platform.\n\n"' + itemText + '"';
     if (!window.confirm(confirmation)) return;
     if (local) {
       const updated = localDrafts.filter((item) => item.id !== post.id);
       try { await postsApi.delete(post.id); } catch (error) { setNotice({ type: 'error', message: error.message }); return; }
       setLocalDrafts(updated);
-      setNotice({ type: 'success', message: 'Item deleted locally.' });
+      setNotice({ type: 'success', message: 'Item deleted from your Poppy workspace.' });
     }
     window.requestAnimationFrame(() => document.getElementById('page-title')?.focus());
   }
