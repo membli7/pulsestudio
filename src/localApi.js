@@ -54,6 +54,10 @@ async function bodyOf(request) {
 function text(value, max = 10000) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
 
 const configured = new WeakSet();
+function fitsPlatform(caption, platform) {
+  return caption.length <= SUPPORTED_PLATFORMS[platform].charLimit;
+}
+
 function boundStorage(workspace) {
   if (configured.has(workspace)) return;
   const { page_size } = workspace.prepare('PRAGMA page_size').get();
@@ -247,7 +251,7 @@ export async function localApi(request, { clientAddress = 'local', config = host
         new Set(platforms).size === platforms.length &&
         platforms.every(key => typeof key === 'string' && Object.hasOwn(SUPPORTED_PLATFORMS, key));
       if (!valid || typeof caption !== 'string' || !caption.trim() || caption.length > 10000 ||
-          platforms.some(key => caption.length > SUPPORTED_PLATFORMS[key].charLimit)) {
+          platforms.some(key => !fitsPlatform(caption, key))) {
         return json({ error: 'Check destinations and caption length.' }, 400);
       }
       if (typeof imageUrl !== 'string' || imageUrl.length > 6000000 ||
@@ -346,6 +350,8 @@ export async function localApi(request, { clientAddress = 'local', config = host
     if (resource === 'posts') {
       if (body.imageUrl !== undefined && (typeof body.imageUrl !== 'string' || body.imageUrl.length > 6000000))
         return json({ error: 'Choose a smaller image. The saved image limit is 6,000,000 characters.' }, 400);
+      if (typeof body.text === 'string' && body.text.trim().length > 10000)
+        return json({ error: 'Shorten the caption to 10,000 characters or fewer.' }, 400);
       const content = text(body.text);
       const image = (body.imageUrl || '').trim();
       if (!content && !image) return json({ error: 'Write a post or add an image.' }, 400);
@@ -354,6 +360,8 @@ export async function localApi(request, { clientAddress = 'local', config = host
       if (!Object.hasOwn(SUPPORTED_PLATFORMS, platform)) return json({ error: 'Choose a supported platform.' }, 400);
       const status = body.status || 'draft';
       if (!['draft','scheduled'].includes(status)) return json({ error: 'Choose draft or scheduled reminder.' }, 400);
+      if (status === 'scheduled' && !fitsPlatform(content, platform))
+        return json({ error: 'Shorten the caption to fit the selected platform before scheduling.' }, 400);
       const due = status === 'scheduled' ? new Date(body.dueAt).getTime() : null;
       if (status === 'scheduled' && (!Number.isFinite(due) || due <= Date.now())) return json({ error: 'Choose a future reminder date.' }, 400);
       workspace.prepare(`INSERT INTO posts (id,user_id,title,text,image_url,channel_id,platform,status,due_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,text=excluded.text,image_url=excluded.image_url,channel_id=excluded.channel_id,platform=excluded.platform,status=excluded.status,due_at=excluded.due_at,updated_at=excluded.updated_at`).run(itemId,user.id,text(body.title,100) || content.slice(0,72),content,image,body.channelId || platform,platform,status,due ? new Date(due).toISOString() : null,now,now);

@@ -33,6 +33,11 @@ test('week batches validate every destination, isolate users and tolerate replay
   assert.equal((await submit({ text: 'Changed' })).status, 409);
   assert.equal((await list(cookie)).length, 42);
   assert.equal((await list(other)).length, 0);
+  const single = { platform: 'x', text: 'a'.repeat(281), status: 'scheduled', dueAt: dates[0] };
+  assert.equal((await call('default/posts', other, single)).status, 400);
+  assert.equal((await call('default/posts', other, { ...single, status: 'draft' })).status, 201);
+  assert.equal((await call('default/posts', other, { ...single, text: 'a'.repeat(280) })).status, 201);
+  assert.equal((await call('default/posts', other, { text: 'a'.repeat(10001) })).status, 400);
   const account = await call('default/channels', cookie, { platform: 'telegram', handle: '@second' });
   const channelId = (await account.json()).channel.id;
   assert.equal((await submit({ batchId: crypto.randomUUID(), channelId, dates: dates.slice(0,1) })).status, 200);
