@@ -6,15 +6,17 @@ network="$name-net"
 proxy="$name-proxy"
 data="$name-data"
 restored="$name-restored"
+snapshot="$name-snapshot"
 cleanup() {
   docker rm -fv "$name" "$proxy" >/dev/null 2>&1 || true
-  docker volume rm "$data" "$restored" >/dev/null 2>&1 || true
+  docker volume rm "$data" "$restored" "$snapshot" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 docker network create --internal "$network" >/dev/null
 docker volume create "$data" >/dev/null
 docker volume create "$restored" >/dev/null
+docker volume create "$snapshot" >/dev/null
 docker run -d --name "$proxy" --network "$network" "$image" sleep 300 >/dev/null
 peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$proxy")
 config=(--network "$network" -e POPPY_PUBLIC_ORIGIN=https://studio.example.test -e POPPY_TRUSTED_PROXIES="$peer")
@@ -82,7 +84,8 @@ check login
 stop
 echo 'Passed health, proxy, sign-in, volume locking, clean shutdown and persistence'
 # Offline restore rehearsal using only disposable local Docker volumes.
-docker run --rm --network none -v "$data:/source:ro" -v "$restored:/app/data" "$image" cp -R /source/. /app/data/
+docker run --rm --network none -v "$data:/source" -v "$snapshot:/app/data" "$image" node scripts/offline-snapshot.mjs backup
+docker run --rm --network none -v "$snapshot:/source:ro" -v "$restored:/app/data" "$image" node scripts/offline-snapshot.mjs restore
 start "$restored"
 check login
 stop

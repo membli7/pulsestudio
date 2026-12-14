@@ -14,7 +14,7 @@ ENV NODE_ENV=production POPPY_HOST=0.0.0.0 POPPY_PORT=8787 \
     POPPY_PUBLISHING_MODE=companion POPPY_DATA_DIR=/app/data
 COPY --from=builder /app/dist ./dist
 COPY package.json ./
-COPY scripts/start-local-server.mjs ./scripts/
+COPY scripts/start-local-server.mjs scripts/offline-snapshot.mjs ./scripts/
 COPY src/localApi.js src/db.js ./src/
 COPY src/auth/hosting.js src/auth/loginLimiter.js ./src/auth/
 COPY src/storage/ownership.js ./src/storage/
