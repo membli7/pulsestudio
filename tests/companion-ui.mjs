@@ -42,6 +42,15 @@ test('companion interface replaces managed-browser controls in composer and sett
       assert.equal(await page.evaluate(() => document.cookie.includes('poppy_session')), false);
     }
     assert.equal(await page.evaluate(async () => (await fetch('/api/default/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: 'x', handle: '@review' }) })).status), 201);
+    await page.evaluate(async () => {
+      for (const handle of ['@first', '@second']) {
+        const response = await fetch('/api/default/channels', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: 'instagram', handle }),
+        });
+        if (!response.ok) throw Error('Account setup failed');
+      }
+    });
     await page.reload();
     await page.locator('#nav-settings').click();
     await page.getByRole('heading', { name: 'Your browser, your accounts' }).waitFor();
@@ -49,12 +58,24 @@ test('companion interface replaces managed-browser controls in composer and sett
     await page.getByRole('button', { name: 'New post', exact: true }).first().click();
     await page.getByRole('heading', { name: 'Publish in your browser' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Prepare caption in browser' }).count(), 0);
+    await page.locator('#post-platform').selectOption('instagram');
+    const choices = page.locator('#ig-handle-select');
+    const [selectedId] = await choices.selectOption({ label: '@second (browser shortcut)' });
+    assert.equal(await page.locator('#browser-account').inputValue(), selectedId);
     await page.locator('textarea').first().fill('Review in my own browser');
     await page.getByText('Share across platforms or plan a week', { exact: true }).click();
     assert.equal(await page.getByRole('button', { name: 'Fill selected editors' }).isVisible(), true);
+    const owner = await page.locator('[data-poppy-owner]').getAttribute('data-poppy-owner');
+    const write = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/default/posts'));
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    assert.equal((await write).headers()['x-poppy-owner'], owner);
     await page.getByRole('heading', { name: 'Calendar & drafts' }).waitFor();
     assert.equal(await page.locator('.schedule-card').count(), 1);
+    await page.reload();
+    await page.locator('#nav-calendar').click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    assert.equal(await choices.inputValue(), selectedId);
+    assert.equal(await page.locator('#browser-account').inputValue(), selectedId);
     await page.locator('#nav-settings').click();
     await page.getByText('Save a recovery code', { exact: true }).click();
     await page.getByLabel('Current password').first().fill('synthetic long password');
