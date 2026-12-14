@@ -1,5 +1,5 @@
 import { DatabaseSync, backup } from 'node:sqlite';
-import { readdir, readFile, writeFile, stat, copyFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile, copyFile, mkdir, lstat, unlink } from 'node:fs/promises';
 import { createReadStream, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -9,8 +9,12 @@ import { acquireDataDirectory } from '../src/storage/ownership.js';
 // destination at /app/data. Never overwrite or merge an existing workspace.
 const action = process.argv[2];
 if (!['backup', 'restore'].includes(action)) throw new Error('Choose backup or restore.');
-const source = '/source';
-const dest = '/app/data';
+const local = process.argv.length === 5;
+if (!local && (process.argv.length !== 3 || process.platform !== 'linux')) {
+  throw new Error('Usage: node scripts/offline-snapshot.mjs backup|restore SOURCE NEW_DIRECTORY');
+}
+const source = local ? path.resolve(process.argv[3]) : '/source';
+const dest = local ? path.resolve(process.argv[4]) : '/app/data';
 const manifest = 'snapshot.json';
 const valid = name => /^[a-zA-Z0-9_-]{1,80}\.sqlite$/.test(name);
 async function digest(file) {
@@ -27,15 +31,24 @@ function verify(file, resetSessions) {
     }
   } finally { db.close(); }
 }
-if ((await readdir(dest)).length) throw new Error('Use a new empty output volume.');
-if (!(await stat(path.join(source, '_auth.sqlite'))).isFile()) throw new Error('Missing authentication database.');
+if (!(await lstat(path.join(source, '_auth.sqlite'))).isFile()) throw new Error('Missing authentication database.');
+if (action === 'backup' && (await readdir(source)).includes(manifest)) throw new Error('Choose the active data folder as the backup source.');
+if (local) {
+  // Reserve a fresh destination. Even an empty existing folder may be in use.
+  await mkdir(dest, { mode: 0o700 });
+} else if ((await readdir(dest)).length) throw new Error('Use a new empty output volume.');
 const lock = action === 'backup' ? acquireDataDirectory(source) : null;
 try {
-  const files = (await readdir(source, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && valid(entry.name)).map(entry => entry.name).sort();
+  const marker = path.join(dest, '.poppy-incomplete');
+  await writeFile(marker, action, { flag: 'wx', mode: 0o600 });
+  const entries = await readdir(source, { withFileTypes: true });
+  const files = entries.filter(entry => valid(entry.name)).map(entry => entry.name).sort();
+  if (entries.some(entry => valid(entry.name) && !entry.isFile())) throw new Error('Expected regular database files.');
   if (!files.includes('_auth.sqlite')) throw new Error('Expected regular database files.');
   const hashes = {};
   if (action === 'restore') {
+    if (!(await lstat(path.join(source, manifest))).isFile()) throw new Error('Missing regular manifest.');
+    if (entries.some(entry => entry.name !== manifest && !valid(entry.name))) throw new Error('Unexpected file in snapshot.');
     const expected = JSON.parse(await readFile(path.join(source, manifest), 'utf8'));
     if (JSON.stringify(Object.keys(expected).sort()) !== JSON.stringify(files)) throw new Error('Incomplete snapshot.');
     for (const file of files) {
@@ -56,5 +69,6 @@ try {
     }
   }
   if (action === 'backup') await writeFile(path.join(dest, manifest), JSON.stringify(hashes), { flag: 'wx', mode: 0o600 });
+  await unlink(marker);
   console.log('Verified', action, 'of', files.length, 'SQLite databases.');
 } finally { lock?.close(); }

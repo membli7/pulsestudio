@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const defaultDirectory = fileURLToPath(new URL('../../data/', import.meta.url));
@@ -16,6 +16,12 @@ export function testMemoryDatabase() {
 export function acquireDataDirectory(directory) {
   mkdirSync(directory, { recursive: true });
   const canonicalDirectory = realpathSync(directory);
+  if (existsSync(path.join(canonicalDirectory, '.poppy-incomplete'))) {
+    throw new Error('Incomplete snapshot operation. Restore into a fresh directory.');
+  }
+  if (existsSync(path.join(canonicalDirectory, 'snapshot.json'))) {
+    throw new Error('This is a backup. Restore it into a new data directory before starting Poppy.');
+  }
   let lock;
   try {
     lock = new DatabaseSync(path.join(canonicalDirectory, '.poppy-owner.sqlite'), { timeout: 0 });

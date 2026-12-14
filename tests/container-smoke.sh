@@ -94,6 +94,11 @@ JS
 start "$data"
 check register
 docker logs "$name" 2>&1 | grep '"event":"workspace_throttled"'
+docker exec "$name" node -e '
+  const lines = require("node:fs").readFileSync("/app/data/alerts.jsonl", "utf8").trim().split("\n");
+  const event = lines.map(JSON.parse).find(e => e.event === "workspace_throttled");
+  if (event?.status !== 429 || !Date.parse(event.at) || lines.some(line => line.includes("fixture@example.test"))) process.exit(1);
+'
 if output=$(docker run --rm "${config[@]}" -v "$data:/app/data" "$image" 2>&1); then
   echo 'Competing server unexpectedly started' >&2
   exit 1

@@ -86,6 +86,34 @@ test('real loopback TLS, Nginx, hosted API, built studio and packaged companion'
     await panel.waitForFunction(() => document.querySelector('#feedback').textContent === '');
     assert.equal(await panel.locator('#queue article').count(), 0);
     assert.equal(await panel.locator('#caption p').textContent(), '');
+    // Exercise repeated TLS reads with a media-heavy batch, retaining no real photos.
+    const metrics = await page.evaluate(async () => {
+      const imageUrl = 'data:image/png;base64,' + 'A'.repeat(1024 * 1024);
+      const result = await fetch('/api/default/posts/batch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: crypto.randomUUID(), text: 'Media rehearsal', imageUrl,
+          platforms: ['x', 'instagram', 'facebook'], dates: Array.from({ length: 7 }, (_, day) =>
+            new Date(Date.now() + (day + 1) * 86400000).toISOString()) }),
+      });
+      if (!result.ok) throw Error('Batch failed ' + result.status);
+      const times = [];
+      for (let i = 0; i < 20; i++) {
+        await Promise.all(Array.from({ length: 6 }, async () => {
+          const start = performance.now();
+          const response = await fetch('/api/default/posts?summary=1');
+          const { posts } = await response.json();
+          if (posts?.length !== 21 || posts.some(p => !p.hasImage || p.imageUrl || p.image_url))
+            throw Error('Invalid summary page');
+          times.push(performance.now() - start);
+        }));
+      }
+      const { posts } = await (await fetch('/api/default/posts?summary=1')).json();
+      const { post } = await (await fetch('/api/default/posts/' + posts[0].id)).json();
+      return { intact: post.imageUrl === imageUrl, reads: times.length, p95: times.sort((a,b) => a-b)[113] };
+    });
+    assert.ok(metrics.intact);
+    assert.equal(metrics.reads, 120);
+    console.log('120 TLS summary reads at concurrency six, p95 ms:', metrics.p95.toFixed(1));
   } finally {
     stack.stdin.end('stop\n');
     await context?.close();
