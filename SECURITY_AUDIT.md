@@ -39,17 +39,15 @@ Previously corrupted images cannot be reconstructed from truncated saved values.
 
 ## Phase 3 - Privacy, retention and recovery
 
-**Open security work with local recovery controls already implemented.**
+**Local implementation verified on 15 December. Off-host acceptance remains open.** See [backup and restore instructions](README.md) before upgrading.
 
-- **SEC-03, medium.** Saved photos remain in user-keyed browser local storage after logout. Define retention and provide explicit device-data removal or authenticated media storage, especially for shared computers.
+- **SEC-03.** Settings clears up to 20 saved gallery photos for this workspace and browser. Photos persist after logout until removed or replaced. Chromium verified that another workspace's gallery remains intact.
+- **SEC-04.** Restores invalidate password hashes, recovery codes, sessions and OAuth states. The operator must independently verify each password account owner and issue a confidential replacement code offline. The Docker rehearsal rejected the old password, reset the account and reopened its draft.
+- **SEC-06.** Settings offers a browser-specific AI opt-out for this workspace. Both editors disclose external processing. Chromium confirmed the opt-out disabled writing assistance and a topic request omitted draft text using an intercepted endpoint.
+- **SEC-07.** New backups require POPPY_BACKUP_KEY. AES-256-GCM protects database contents and a keyed manifest authenticates the file list. Temporary SQLite copies and restored files require protected storage. Legacy plaintext snapshots need supervised migration. Wrong-key and corruption tests passed. Docker restored two databases on separate local volumes.
+- **SEC-08.** Disconnecting reminders clears the current workspace schedule and pauses sync. The extension test verified isolation. Existing installations need the updated companion.
 
-- **SEC-04, medium.** Restores strip sessions and OAuth state but retain historical password hashes and recovery codes. Establish credential reconciliation and recovery-code invalidation after an older restore.
-
-- **SEC-06, medium.** AI writing sends draft content to Pollinations, and image prompts appear in provider URLs. Add prominent writing-assistant disclosure, an opt-out and data minimization. The image editor already discloses external processing.
-
-- **SEC-07, medium, deployment-dependent.** Backup encryption is not enforced by the application. Verify encrypted storage, restricted access and key recovery before treating backups as protected.
-
-- **SEC-08, low.** Extension workspace identifiers and reminder timestamps persist after logout. Provide explicit removal when disconnecting a workspace.
+**Proposed operational targets pending approval.** The backup operator should retain a daily encrypted off-host copy with a 24-hour recovery point target. The recovery lead should test a four-hour service recovery target, separate key retrieval and verified owner handoff. Assign named operators and measure these targets on the intended infrastructure. No off-host restore or production key custody was verified.
 
 Existing companion captions, clips and editor grants are scoped to account and sign-in. Snapshot integrity, offline ownership and incomplete-output checks exist. Historical local restore drills passed.
 
