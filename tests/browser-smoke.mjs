@@ -37,7 +37,7 @@ test('served browser: signup, drafts, ideas, reminders, account shortcuts and si
     await page.getByRole('button',{name:'Edit',exact:true}).click();
     await page.locator('#publish-mode').selectOption('scheduled');
     await page.getByRole('button',{name:'Save reminder'}).click();
-    await page.getByRole('button',{name:'Reminders',exact:true}).click();
+    await page.getByRole('button',{name:'Scheduled',exact:true}).click();
     assert.equal(await page.locator('.schedule-card').count(),1);
     await page.getByRole('button',{name:'Drafts',exact:true}).click();
     assert.equal(await page.locator('.schedule-card').count(),0);

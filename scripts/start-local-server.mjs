@@ -150,6 +150,15 @@ const environment = {
 
 const server = createServer(async (incoming, outgoing) => {
   try {
+    // Internal container probe only. Never route other requests around proxy validation.
+    if (incoming.url === '/healthz' && incoming.method === 'GET' &&
+        incoming.socket.remoteAddress === '127.0.0.1' && incoming.headers.host === '127.0.0.1:' + actualPort &&
+        !('x-forwarded-for' in incoming.headers) && !('x-forwarded-proto' in incoming.headers)) {
+      const index = await stat(path.join(distRoot, 'index.html')).catch(() => null);
+      outgoing.writeHead(!stopping && index?.isFile() && index.size ? 204 : 503, { 'Cache-Control': 'no-store' });
+      outgoing.end();
+      return;
+    }
     const context = requestContext(incoming, config);
     const request = await toWebRequest(incoming, context.url);
     const result = await localApi(request, { clientAddress: context.clientAddress, config }) || await worker.fetch(request, environment);

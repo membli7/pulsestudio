@@ -1,33 +1,29 @@
-FROM node:20-slim AS builder
+FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
-# Install build tools needed for native addons
-RUN apt-get update && apt-get install -y python3 make g++ gcc && rm -rf /var/lib/apt/lists/*
-RUN npm ci
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY index.html vite.config.js ./
 COPY src/ ./src/
 COPY public/ ./public/
-COPY scripts/ ./scripts/
-COPY worker/ ./worker/
 RUN npm run build
 
-FROM node:20-slim
+# The companion runs in the user's browser. The API uses Node's built-in SQLite.
+FROM node:24-bookworm-slim
 WORKDIR /app
-# Copy Vite build output
+ENV NODE_ENV=production POPPY_HOST=0.0.0.0 POPPY_PORT=8787 \
+    POPPY_PUBLISHING_MODE=companion POPPY_DATA_DIR=/app/data
 COPY --from=builder /app/dist ./dist
-# Copy server-side code and scripts
-COPY --from=builder /app/src ./src
-COPY --from=builder /app/worker ./worker
-COPY --from=builder /app/scripts ./scripts
-COPY package.json package-lock.json ./
-# Install production deps only (omit dev)
-RUN npm ci --omit=dev
-# Non-root user
-RUN addgroup --system app && adduser --system --ingroup app app
-USER app
-# Persistent data volume (SQLite files)
-VOLUME /app/data
+COPY package.json ./
+COPY scripts/start-local-server.mjs ./scripts/
+COPY src/localApi.js src/db.js ./src/
+COPY src/auth/hosting.js src/auth/loginLimiter.js ./src/auth/
+COPY src/storage/ownership.js ./src/storage/
+COPY src/posting/browserWorkerClient.js src/posting/publishingJobs.js src/posting/publishingMode.js src/posting/platforms.js ./src/posting/
+COPY worker/index.js ./worker/
+RUN install -d -m 0700 -o node -g node /app/data
+USER node
+VOLUME ["/app/data"]
 EXPOSE 8787
-# Health check uses a default tenant (adjust if needed)
-HEALTHCHECK --interval=30s --timeout=5s CMD curl -f http://localhost:8787/api/default/health || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.POPPY_PORT+'/healthz',{redirect:'error'}).then(r=>process.exit(r.status===204?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "scripts/start-local-server.mjs"]

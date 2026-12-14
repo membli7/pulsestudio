@@ -8,6 +8,7 @@ import ComposerPage from './pages/ComposerPage.jsx';
 import IdeasPage from './pages/IdeasPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import AccountSecurity from './components/AccountSecurity.jsx';
 import BrowserInbox from './pages/BrowserInbox.jsx';
 import PhotoEditorPage from './pages/PhotoEditorPage.jsx';
 // Import server‑side APIs
@@ -33,7 +34,7 @@ function makeId(prefix) {
   return `${prefix}-${random || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
 }
 
-export default function App({ user, onLogout }) {
+export default function App({ user, onLogout, onSignedOut }) {
   useEffect(() => {
     const reload = () => postsApi.list().then(result => setLocalDrafts(result.posts || [])).catch(() => {
       setNotice({ type: 'error', message: 'Could not refresh the calendar. Reload to synchronize reminders.' });
@@ -284,12 +285,13 @@ useEffect(() => {
         return <BrowserInbox channels={channels} />;
       case 'settings':
         return (
-          <SettingsPage
+          <div className="page-stack"><SettingsPage
             channels={channels}
             onOpenConnectInstagram={() => setIsConnectModalOpen(true)}
             onDisconnectChannel={handleDisconnectChannel}
             onNavigate={(p) => setPage(p)}
           />
+          <AccountSecurity user={user} onSignedOut={onSignedOut} /></div>
         );
       case 'dashboard':
       case 'overview':

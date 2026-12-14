@@ -1,22 +1,84 @@
 import { useEffect, useState } from 'react';
-import { authApi } from '../lib/api.js';
+import { authApi, requestJson } from '../lib/api.js';
 import App from '../App.jsx';
 import { PublishingContext } from '../lib/publishingContext.js';
+
 export default function AuthGate() {
-  const [user,setUser]=useState(null), [loading,setLoading]=useState(true), [register,setRegister]=useState(false), [google,setGoogle]=useState(false), [error,setError]=useState(''), [busy,setBusy]=useState(false);
-  useEffect(()=>{ authApi.me().then(r=>setUser(r.user)).catch(e=>{if(e.status!==401)setError(e.message)}).finally(()=>setLoading(false)); authApi.config().then(r=>setGoogle(r.google)).catch(()=>{}); },[]);
-  async function submit(e) { e.preventDefault(); setBusy(true); setError(''); const data=Object.fromEntries(new FormData(e.currentTarget)); try {setUser((await authApi.login(data,register)).user)} catch(e){setError(e.message)} finally{setBusy(false)} }
-  if(loading)return <main className="auth-shell"><p role="status">Opening your workspace?</p></main>;
-  async function logout() {
-    try {
-      const result = await authApi.logout();
-      setUser(null);
-      setRegister(false);
-      setError(result.warning || '');
-    } catch (e) {
-      setError(e.message);
-    }
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState('login');
+  const [google, setGoogle] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const register = mode === 'register';
+  const recover = mode === 'recover';
+
+  useEffect(() => {
+    authApi.me().then(r => setUser(r.user)).catch(e => {
+      if (e.status !== 401) setError(e.message);
+    }).finally(() => setLoading(false));
+    authApi.config().then(r => setGoogle(r.google)).catch(() => {});
+  }, []);
+
+  function switchMode(next, message = '') {
+    setMode(next);
+    setError('');
+    setNotice(message);
   }
-  if(user)return <PublishingContext.Provider value={user.publishingMode || 'local-browser'}><App key={user.id} user={user} onLogout={logout}/>{error&&<p className="toast toast--error" role="alert">{error}</p>}</PublishingContext.Provider>;
-  return <main className="auth-shell"><section className="auth-card"><div className="auth-brand">Poppy<span>Social Studio</span></div><p className="eyebrow">A calmer way to create</p><h1>{register?'Create your workspace':'Welcome back'}</h1><p>Plan your content. Keep your accounts close. Work at your own pace.</p><form onSubmit={submit} className="auth-form"><label>Email<input name="email" type="email" autoComplete="username" required maxLength={254}/></label><label>Password<input name="password" type="password" autoComplete={register?'new-password':'current-password'} required minLength={12} maxLength={256}/></label><small>Use at least 12 characters. This account stays on this computer.</small>{error&&<p role="alert" className="form-error">{error}</p>}<button className="button button--primary" disabled={busy}>{busy?'Please wait?':register?'Create account':'Sign in'}</button></form>{google?<a className="button button--quiet" href="/api/auth/google/start">Continue with Google</a>:<p className="field-hint">Google sign-in is available after the workspace owner configures Google OAuth.</p>}<button className="text-button" onClick={()=>{setRegister(!register);setError('')}}>{register?'Already have an account? Sign in':'New here? Create an account'}</button></section><aside className="auth-story"><span>YOUR IDEAS, IN ONE PLACE</span><h2>Make room<br/>for your next<br/><em>great idea.</em></h2><p>A local workspace for drafts, photos, account shortcuts, and publishing reminders. No social API subscription required for browser-assisted work.</p></aside></main>;
+  function signedOut(warning) {
+    setUser(null);
+    switchMode('login', warning || 'Signed out of Poppy.');
+  }
+  async function logout() {
+    try { signedOut((await authApi.logout()).warning); }
+    catch (e) { setError(e.message); }
+  }
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      if (recover) {
+        if (data.password !== data.confirm) throw new Error('The new passwords do not match.');
+        delete data.confirm;
+        const result = await requestJson('/api/auth/recover', { method: 'POST', body: JSON.stringify(data) });
+        switchMode('login', 'Password reset. Sign in and save a new recovery code in Settings. ' + (result.warning || ''));
+      } else {
+        setUser((await authApi.login(data, register)).user);
+      }
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  if (loading) return <main className="auth-shell"><p role="status">Opening your workspace…</p></main>;
+  if (user) return <PublishingContext.Provider value={user.publishingMode || 'local-browser'}>
+    <App key={user.id} user={user} onLogout={logout} onSignedOut={signedOut}/>
+    {error && <p className="toast toast--error" role="alert">{error}</p>}
+  </PublishingContext.Provider>;
+  return <main className="auth-shell">
+    <section className="auth-card">
+      <div className="auth-brand">Poppy<span>Social Studio</span></div>
+      <p className="eyebrow">A calmer way to create</p>
+      <h1>{recover ? 'Reset password' : register ? 'Create your workspace' : 'Welcome back'}</h1>
+      <p>{recover ? 'Use the single-use code you saved in Settings. Resetting signs you out on all devices. Google users can recover access through Google.' : 'Plan your content. Keep your accounts close. Work at your own pace.'}</p>
+      {notice && <p role="status">{notice}</p>}
+      <form key={mode} onSubmit={submit} className="auth-form">
+        <label>Email<input name="email" type="email" autoComplete="username" required maxLength={254}/></label>
+        {recover && <label>Recovery code<input name="code" type="password" autoComplete="off" required maxLength={64}/></label>}
+        <label>{recover ? 'New password' : 'Password'}<input name="password" type="password" autoComplete={register || recover ? 'new-password' : 'current-password'} required minLength={12} maxLength={256}/></label>
+        {recover && <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" required minLength={12} maxLength={256}/></label>}
+        <small>Use at least 12 characters. {register && 'After signup, save a recovery code in Settings. Poppy does not send reset emails.'}</small>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <button className="button button--primary" disabled={busy}>{busy ? 'Please wait…' : recover ? 'Reset password' : register ? 'Create account' : 'Sign in'}</button>
+      </form>
+      {google && !recover && <a className="button button--quiet" href="/api/auth/google/start">Continue with Google</a>}
+      <div className="action-row">
+        <button className="text-button" disabled={busy} onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button>
+        {mode === 'login' && <button className="text-button" disabled={busy} onClick={() => switchMode('recover')}>Forgot password?</button>}
+      </div>
+    </section>
+    <aside className="auth-story"><span>YOUR IDEAS, IN ONE PLACE</span><h2>Make room<br/>for your next<br/><em>great idea.</em></h2><p>A workspace for drafts, photos, account shortcuts, and publishing reminders.</p></aside>
+  </main>;
 }

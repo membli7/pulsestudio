@@ -8,6 +8,50 @@ process.env.POPPY_TEST_MEMORY_DB = '1';
 async function call(path, method = 'GET', body, cookie, extra = {}) {
   return localApi(new Request(`http://127.0.0.1:8787/api/${path}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...extra }, ...(body ? { body: JSON.stringify(body) } : {}) }));
 }
+test('password changes, recovery and global logout revoke only the intended sessions', async () => {
+  const credentials = { email: 'recover@example.test', password: 'initial password' };
+  const post = (route, body, cookie) => call('auth/' + route, 'POST', body, cookie);
+  const session = async (route, body) => {
+    const response = await post(route, body);
+    assert.equal(response.status, 200);
+    return response.headers.get('set-cookie').split(';')[0];
+  };
+  const me = async cookie => (await call('auth/me', 'GET', null, cookie)).status;
+  const a = await session('register', credentials);
+  const b = await session('login', credentials);
+  const other = await session('register', { ...credentials, email: 'unrelated@example.test' });
+  const issue = async (cookie, currentPassword) => (await (await post('recovery-code', { currentPassword }, cookie)).json()).code;
+  assert.equal(await issue(a, 'wrong'), undefined);
+  const first = await issue(a, credentials.password);
+  const code = await issue(a, credentials.password);
+  assert.match(code, /^[a-f0-9]{64}$/);
+  assert.notEqual(code, first);
+  assert.notEqual(getDb('_auth').prepare('SELECT digest FROM recovery_codes').get().digest, code);
+  const reset = { email: credentials.email, password: 'recovered password', code };
+  assert.equal((await post('recover', { ...reset, code: first })).status, 400);
+  assert.equal((await post('recover', { ...reset, email: 'unrelated@example.test' })).status, 400);
+  assert.equal(await me(a), 200);
+  const attempts = await Promise.all([post('recover', reset), post('recover', reset)]);
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 400]);
+  assert.equal(await me(a), 401);
+  assert.equal(await me(b), 401);
+  assert.equal((await post('login', credentials)).status, 401);
+  const c = await session('login', reset);
+  const next = await issue(c, reset.password);
+  const updated = { email: credentials.email, password: 'another new password' };
+  assert.equal((await post('password', { ...updated, currentPassword: 'incorrect' }, c)).status, 400);
+  assert.equal((await post('password', { ...updated, currentPassword: reset.password }, c)).status, 200);
+  assert.equal(await me(c), 401);
+  assert.equal((await post('recover', { ...reset, code: next })).status, 400);
+  assert.equal((await post('login', reset)).status, 401);
+  const d = await session('login', updated);
+  const e = await session('login', updated);
+  assert.equal((await post('logout-all', {}, d)).status, 200);
+  assert.equal(await me(d), 401);
+  assert.equal(await me(e), 401);
+  assert.equal(await me(other), 200);
+});
+
 test('authenticated workspace lifecycle, isolation, validation and session revocation', async () => {
   assert.equal((await call('default/posts')).status, 401);
   const first = await call('auth/register', 'POST', { email: 'one@example.test', password: 'a long test password' });

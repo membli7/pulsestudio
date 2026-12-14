@@ -20,10 +20,23 @@ function authDb() {
   const db = getDb('_auth');
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE, password TEXT, salt TEXT, google_sub TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS login_sessions (token TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS recovery_codes (account_id TEXT PRIMARY KEY, digest TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);`);
   return db;
 }
-const publicUser = (user) => ({ id: user.id, email: user.email, publishingMode: publishingMode() });
+const publicUser = (user) => ({ id: user.id, email: user.email, publishingMode: publishingMode(), passwordAccount: !user.google_sub });
+function replacePassword(db, user, salt, password) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE accounts SET salt=?, password=? WHERE id=?').run(salt, password, user.id);
+    db.prepare('DELETE FROM recovery_codes WHERE account_id=?').run(user.id);
+    db.prepare('DELETE FROM login_sessions WHERE account_id=?').run(user.id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 function sessionResponse(db, user, config, redirect = false) {
   const secret = token();
   db.prepare('DELETE FROM login_sessions WHERE expires < ?').run(Date.now());
@@ -78,13 +91,25 @@ export async function localApi(request, { clientAddress = 'local', config = host
       }
       return sessionResponse(db, user, config, true);
     }
-    if (['/api/auth/register', '/api/auth/login'].includes(p) && request.method === 'POST') {
+    if (['/api/auth/register', '/api/auth/login', '/api/auth/recover'].includes(p) && request.method === 'POST') {
       const body = await bodyOf(request); const email = text(body.email, 254).toLowerCase();
       const password = body.password;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 12 || password.length > 256) return json({ error: 'Enter a valid email and a password of 12–256 characters.' }, 400);
       const limit = loginLimiter.check(clientAddress, email);
       if (!limit.allowed) return json({ error: 'Too many sign-in attempts. Try again shortly.', retryAfter: limit.retryAfter }, 429, { 'Retry-After': String(limit.retryAfter) });
       let user = db.prepare('SELECT * FROM accounts WHERE email = ?').get(email);
+      if (p === '/api/auth/recover') {
+        const code = typeof body.code === 'string' ? body.code.trim() : '';
+        const salt = token();
+        const derived = (await scrypt(password, salt, 64)).toString('hex');
+        // Check after scrypt so a concurrent reset or code replacement wins immediately.
+        if (!user?.password || !/^[a-f0-9]{64}$/.test(code) ||
+            !db.prepare('SELECT 1 FROM recovery_codes WHERE account_id=? AND digest=?').get(user.id, hash(code))) {
+          return json({ error: 'Invalid email or recovery code.' }, 400);
+        }
+        replacePassword(db, user, salt, derived);
+        return finishSignOut(user, config);
+      }
       if (p.endsWith('/register')) {
         if (user) return json({ error: 'An account already exists. Sign in instead.' }, 409);
         const salt = token(); const derived = (await scrypt(password, salt, 64)).toString('hex');
@@ -92,14 +117,14 @@ export async function localApi(request, { clientAddress = 'local', config = host
         db.prepare('INSERT INTO accounts (id,email,password,salt) VALUES (?,?,?,?)').run(user.id,email,derived,salt);
       } else {
         const derived = await scrypt(password, user?.salt || 'poppy-invalid-account', 64);
-        if (!user?.password || !timingSafeEqual(derived, Buffer.from(user.password, 'hex'))) return json({ error: 'Email or password is incorrect.' }, 401);
+        if (!user?.password || !timingSafeEqual(derived, Buffer.from(user.password, 'hex')) ||
+            !db.prepare('SELECT 1 FROM accounts WHERE id=? AND password=?').get(user.id, user.password)) return json({ error: 'Email or password is incorrect.' }, 401);
       }
       return sessionResponse(db, user, config);
     }
     const sessionToken = cookies(request).poppy_session || '';
     const user = db.prepare('SELECT accounts.* FROM accounts JOIN login_sessions ON accounts.id = login_sessions.account_id WHERE token = ? AND expires > ?').get(hash(sessionToken), Date.now());
-    if (p === '/api/auth/logout' && request.method === 'POST') {
-      db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
+    async function finishSignOut(user, config) {
       const headers = { 'Set-Cookie': cookie('', config, 0) };
       if (user && publishingMode() === 'local-browser') {
         // Revoke access first. A busy worker must not hold up sign-out indefinitely.
@@ -117,7 +142,38 @@ export async function localApi(request, { clientAddress = 'local', config = host
       }
       return json({ ok: true }, 200, headers);
     }
+    if (p === '/api/auth/logout' && request.method === 'POST') {
+      db.prepare('DELETE FROM login_sessions WHERE token = ?').run(hash(sessionToken));
+      return finishSignOut(user, config);
+    }
     if (!user) return json({ error: 'Sign in to your workspace.', code: 'unauthenticated' }, 401);
+    if (p === '/api/auth/logout-all' && request.method === 'POST') {
+      db.prepare('DELETE FROM login_sessions WHERE account_id=?').run(user.id);
+      return finishSignOut(user, config);
+    }
+    if (['/api/auth/password', '/api/auth/recovery-code'].includes(p) && request.method === 'POST') {
+      const { currentPassword, password } = await bodyOf(request);
+      const change = p === '/api/auth/password';
+      if (!user.password || typeof currentPassword !== 'string' || currentPassword.length > 256)
+        return json({ error: 'Enter your current Poppy password.' }, 400);
+      if (change && (typeof password !== 'string' || password.length < 12 || password.length > 256 || password === currentPassword))
+        return json({ error: 'Choose a different password of 12–256 characters.' }, 400);
+      const limit = loginLimiter.check(clientAddress, user.email);
+      if (!limit.allowed) return json({ error: 'Too many attempts. Try again later.' }, 429, { 'Retry-After': String(limit.retryAfter) });
+      const current = await scrypt(currentPassword, user.salt, 64);
+      if (!timingSafeEqual(current, Buffer.from(user.password, 'hex'))) return json({ error: 'Incorrect current password.' }, 400);
+      const salt = token();
+      const derived = change && (await scrypt(password, salt, 64)).toString('hex');
+      if (!db.prepare('SELECT 1 FROM login_sessions WHERE token=? AND account_id=? AND expires>?').get(hash(sessionToken), user.id, Date.now()))
+        return json({ error: 'Sign in again.' }, 401);
+      if (change) {
+        replacePassword(db, user, salt, derived);
+        return finishSignOut(user, config);
+      }
+      const code = token();
+      db.prepare('INSERT OR REPLACE INTO recovery_codes(account_id,digest) VALUES (?,?)').run(user.id, hash(code));
+      return json({ code });
+    }
     if (p === '/api/auth/companion' && request.method === 'GET') {
       // A storage namespace only. Never return the cookie or its database lookup key.
       return json({ owner: user.id, scope: hash('companion:' + sessionToken) });
