@@ -10,6 +10,7 @@ import {
   aiImageSizeForRatio,
 } from '../lib/photoEditor.js';
 import { readLocalItems, writeLocalItems } from '../lib/storage.js';
+import { enabled } from '../components/DevicePrivacy.jsx';
 import { aiApi } from '../lib/api.js';
 
 // Lazy-load Filerobot to avoid bloating the initial bundle
@@ -305,6 +306,7 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts, userId }) {
 
   async function generateAiImage(event) {
     event.preventDefault();
+    if (!enabled(userId, 'ai')) return;
     const prompt = aiPrompt.trim();
     if (prompt.length < 3) {
       setAiError('Describe the image with at least a few words.');
@@ -694,6 +696,7 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts, userId }) {
                 </div>
 
                 <form className="ai-form" onSubmit={generateAiImage}>
+                  <p>{enabled(userId, "ai") ? "Pollinations includes your prompt in the image URL. Avoid private details." : "AI is off in Settings."}</p>
                   <div className="field-group">
                     <label htmlFor="ai-image-prompt">Image prompt</label>
                     <textarea
@@ -709,7 +712,7 @@ export default function PhotoEditorPage({ onCompose, onSaveToDrafts, userId }) {
                   </div>
                   <p className="field-hint">Output: {aiSize.width} × {aiSize.height} px for the {selectedRatio === 'original' ? 'original' : selectedRatio} format. Change it in the Format tab.</p>
                   {aiError && <p className="ai-error" role="alert">{aiError}</p>}
-                  <button className="button button--primary" type="submit" disabled={aiBusy || aiCooldown > 0 || aiPrompt.trim().length < 3}>
+                  <button className="button button--primary" type="submit" disabled={!enabled(userId, 'ai') || aiBusy || aiCooldown > 0 || aiPrompt.trim().length < 3}>
                     <Icon name={aiBusy ? 'clock' : 'spark'} size={17} />
                     {aiBusy ? 'Generating image…' : aiCooldown > 0 ? `Wait ${aiCooldown}s` : 'Generate image'}
                   </button>

@@ -18,7 +18,8 @@ function toNairobiInput(iso) {
   return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
 }
 
-export default function ComposerPage({
+import { enabled } from '../components/DevicePrivacy.jsx';
+export default function ComposerPage({ userId,
   channels = [],
   isConnected,
   editingPost,
@@ -143,7 +144,8 @@ export default function ComposerPage({
   async function generateAi(kind) {
     setAiError('');
     setAiSuggestion('');
-    const topic = aiTopic.trim();
+    if (!enabled(userId, 'ai')) return setAiError('AI is off in Settings.');
+    const topic = kind === 'improve' ? '' : aiTopic.trim();
     if (kind === 'improve' && !text.trim()) {
       setAiError('Write a draft before asking Poppy to polish it.');
       return;
@@ -158,7 +160,7 @@ export default function ComposerPage({
       const result = await aiApi.text({
         kind,
         topic,
-        text: text.trim(),
+        text: topic ? '' : text.trim(),
         tone: aiTone,
         channel: `${currentPlatformMeta.name} (${platform})`,
       });
@@ -292,7 +294,9 @@ export default function ComposerPage({
           </section>
 
           {/* AI Assist block */}
-          <div className="ai-assist">
+          <fieldset className="ai-assist" disabled={!enabled(userId, 'ai')}>
+            <legend>External AI</legend>
+            <p>{enabled(userId, 'ai') ? 'Pollinations receives your topic or, if blank, your draft. Polish sends the draft. Tone and platform are included. Disable AI in Settings.' : 'AI is off in Settings.'}</p>
             <div className="ai-assist__header">
               <span className="ai-assist__mark"><Icon name="spark" size={16} /></span>
               <div className="ai-assist__title"><strong>AI writing assist</strong></div>
@@ -332,7 +336,7 @@ export default function ComposerPage({
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
 
           {/* Post Text */}
           <div className="field-group">

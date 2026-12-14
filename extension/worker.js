@@ -152,6 +152,12 @@ async function updateSchedule(data) {
   if (data) {
     if (!/^u-[a-f0-9]{32}$/.test(data.owner) || !Array.isArray(data.times)) throw Error('Invalid schedule.');
     // A refresh can race the alarm callback. Check the previous schedule first.
+    if (data.disconnect) {
+      delete schedules[data.owner];
+      await chrome.storage.local.set({ schedules });
+      await arm();
+      return { removed: true };
+    }
     due = schedules[data.owner]?.some(time => time <= now) ?? false;
     schedules[data.owner] = [...new Set(data.times.filter(time => Number.isFinite(time) && time > now))];
   }
@@ -179,7 +185,7 @@ async function handle({ action, data }, tabId) {
   const identity = await verify(tabId);
   if (action === 'schedule') {
     if (data.owner !== identity.owner) throw Error('Workspace changed. Reload Poppy.');
-    return schedule({ owner: identity.owner, times: data.times });
+    return schedule({ owner: identity.owner, times: data.times, disconnect: data.disconnect === true });
   }
   if (action === 'fill') return fillEditors(data, identity);
   const destinations = action === 'compose' ? compose : inbox;

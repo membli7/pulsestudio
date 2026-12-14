@@ -80,6 +80,12 @@ test('companion limits navigation and consumes selected editors once', async () 
   await context.schedule(refreshed);
   assert.equal(reminders, 1);
   assert.equal(store.schedules[owner][0], refreshed.times[0]);
+  const otherOwner = 'u-' + 'b'.repeat(32);
+  store.schedules[otherOwner] = refreshed.times;
+  await assert.rejects(context.handle({ action: 'schedule', data: { owner: otherOwner, times: [], disconnect: true } }, 1));
+  await context.handle({ action: 'schedule', data: { owner, times: [], disconnect: true } }, 1);
+  assert.equal(Object.hasOwn(store.schedules, owner), false);
+  assert.equal(store.schedules[otherOwner][0], refreshed.times[0]);
   class TextArea {
     get value() { return this.content || ''; }
     set value(value) { this.content = value; }

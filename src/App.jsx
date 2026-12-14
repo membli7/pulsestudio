@@ -8,6 +8,7 @@ import ComposerPage from './pages/ComposerPage.jsx';
 import IdeasPage from './pages/IdeasPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import DevicePrivacy, { enabled } from './components/DevicePrivacy.jsx';
 import AccountSecurity from './components/AccountSecurity.jsx';
 import BrowserInbox from './pages/BrowserInbox.jsx';
 const PhotoEditorPage = lazy(() => import('./pages/PhotoEditorPage.jsx'));
@@ -44,17 +45,24 @@ export default function App({ user, onLogout, onSignedOut }) {
   }, []);
   const [activePage, setActivePage] = useState(location.hash === '#calendar' ? 'calendar' : 'dashboard');
   const [localDrafts, setLocalDrafts] = useState([]);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const changed = () => refresh(n => n + 1);
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
   const [alarmsReady, setAlarmsReady] = useState(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!loaded) return;
+    if (!enabled(user.id, 'reminders')) { setAlarmsReady(false); return; }
     const times = localDrafts.filter(post => post.status === 'scheduled').map(post => Date.parse(post.dueAt));
     let active = true;
     companion('schedule', { owner: user.id, times })
       .then(() => { if (active) setAlarmsReady(true); })
       .catch(() => { if (active) setAlarmsReady(false); });
     return () => { active = false; };
-  }, [loaded, localDrafts, user.id]);
+  }, [loaded, localDrafts, user.id, revision]);
   const [channels, setChannels] = useState([]);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
 
@@ -268,7 +276,7 @@ useEffect(() => {
         return <CalendarPage alarmsReady={alarmsReady} posts={localDrafts} localDrafts={[]} channels={channels} onCompose={() => startCompose()} onConnect={() => setPage('settings')} onEdit={editPost} onDelete={deletePost} isConnected={channels.length > 0} />;
       case 'compose':
         return (
-          <ComposerPage
+          <ComposerPage userId={user.id}
             key={editingPost?.id || `new-${starterText.slice(0, 12)}`}
             channels={channels}
             isConnected={channels.length > 0}
@@ -300,6 +308,7 @@ useEffect(() => {
             onDisconnectChannel={handleDisconnectChannel}
             onNavigate={(p) => setPage(p)}
           />
+          <DevicePrivacy owner={user.id} refresh={() => refresh(n => n + 1)} />
           <AccountSecurity user={user} onSignedOut={onSignedOut} /></div>
         );
       case 'dashboard':
