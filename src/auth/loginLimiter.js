@@ -2,13 +2,32 @@ import { createHash } from 'node:crypto';
 
 // Single-process protection. A multi-instance deployment needs shared counters.
 export class LoginLimiter {
-  constructor({ windowMs = 60000, accountLimit = 20, clientLimit = 100, maxEntries = 20000, now = Date.now } = {}) {
+  constructor({ windowMs = 60000, accountLimit = 20, clientLimit = 100, maxEntries = 20000, now = Date.now, database = null } = {}) {
+    this.database = database;
     Object.assign(this, { windowMs, accountLimit, clientLimit, maxEntries, now });
     this.buckets = new Map();
     this.nextSweep = 0;
   }
 
   check(clientAddress, email) {
+    if (this.database) {
+      const db = this.database();
+      db.exec('CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL)');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM auth_limits WHERE until <= ?').run(this.now());
+        const limiter = new LoginLimiter({ windowMs: this.windowMs, accountLimit: this.accountLimit, clientLimit: this.clientLimit, maxEntries: this.maxEntries, now: this.now });
+        limiter.buckets = new Map(db.prepare('SELECT * FROM auth_limits').all().map(row => [row.key, { count: row.count, until: row.until }]));
+        const result = limiter.check(clientAddress, email);
+        const save = db.prepare('INSERT INTO auth_limits VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET count=excluded.count, until=excluded.until');
+        for (const [key, value] of limiter.buckets) save.run(key, value.count, value.until);
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
     const now = this.now();
     if (now >= this.nextSweep) {
       for (const [key, bucket] of this.buckets) if (bucket.until <= now) this.buckets.delete(key);

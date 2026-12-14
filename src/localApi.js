@@ -16,7 +16,7 @@ const token = () => randomBytes(32).toString('hex');
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...headers } });
 const cookie = (value, config, age = 604800) => `poppy_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${config.origin ? '; Secure' : ''}`;
 const cookies = (request) => Object.fromEntries((request.headers.get('cookie') || '').split(';').map(s => s.trim().split('=')));
-const loginLimiter = new LoginLimiter();
+const loginLimiter = new LoginLimiter({ database: authDb });
 function authDb() {
   const db = getDb('_auth');
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE, password TEXT, salt TEXT, google_sub TEXT UNIQUE);
