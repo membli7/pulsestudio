@@ -179,10 +179,14 @@ export default function ComposerPage({
   function applySuggestion(suggestionMode) {
     const suggestion = aiSuggestion.trim();
     if (!suggestion) return;
-    setText((current) => {
-      const base = suggestionMode === 'replace' || !current.trim() ? '' : `${current.trimEnd()}\n\n`;
-      return `${base}${suggestion}`.slice(0, 5000);
-    });
+    const base = suggestionMode === 'replace' || !text.trim() ? '' : text + '\n\n';
+    const next = base + suggestion;
+    if (next.length > 10000) {
+      setAiError('This suggestion would exceed 10,000 characters. Shorten the draft or copy the suggestion separately.');
+      return;
+    }
+    setAiError('');
+    setText(next);
     setAiSuggestion('');
   }
 
