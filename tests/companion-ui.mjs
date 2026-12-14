@@ -69,6 +69,18 @@ test('companion interface replaces managed-browser controls in composer and sett
     await page.getByRole('heading', { name: 'Publish in your browser' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Prepare caption in browser' }).count(), 0);
     assert.ok(await page.locator('#ai-topic').isDisabled());
+    await page.locator('#nav-settings').click();
+    await page.getByLabel(/Allow Pollinations/).check();
+    await page.getByRole('button', { name: 'New post', exact: true }).first().click();
+    await page.getByText(/Pollinations receives your topic/).waitFor();
+    await page.route('**/api/default/ai/text', route => route.fulfill({ json: { text: 'Synthetic suggestion' } }));
+    await page.locator('#post-text').fill('Private content');
+    await page.locator('#ai-topic').fill('Public topic');
+    const request = page.waitForRequest('**/api/default/ai/text');
+    await page.getByRole('button', {name: 'Write caption'}).click();
+    const payload = (await request).postDataJSON();
+    assert.equal(payload.topic, 'Public topic');
+    assert.equal(payload.text, '');
     await page.locator('#post-platform').selectOption('instagram');
     const choices = page.locator('#ig-handle-select');
     const initialId = await choices.inputValue();
