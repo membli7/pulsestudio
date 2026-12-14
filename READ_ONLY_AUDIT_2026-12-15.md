@@ -6,6 +6,25 @@
 
 The audit identified **4 high, 5 medium and 1 low** priority findings. The review covered the active Node API, React frontend, browser companion, publishing workflow, deployment configuration and Git history. Findings are based on source inspection unless a check is explicitly recorded below. The user-facing effects were not reproduced in a running application.
 
+## Follow-up on 15 December 2026
+
+The original findings below describe commit `17381da`. The following changes were made after the read-only review.
+
+| Finding | Local commit | Change |
+| --- | --- | --- |
+| 01 | `7121b2c` | Check the displayed owner against the session and revalidate on focus. |
+| 02 | `5cb0a14` | Save and restore channel IDs, including the primary destination of a batch. |
+| 03 | `a554f82` | Reject oversized images before writing. Previously truncated images cannot be reconstructed from the saved value alone. |
+| 04 | Open | Historical credential use and revocation cannot be established from the checkout. No credentials or Git history were changed. |
+| 05 | `ea8b47a` | Preserve the draft and suggestion when insertion exceeds the editor limit. |
+| 06 | `887c416` | Check pending notifications before replacing a schedule. |
+| 07 | `39538ec` | Enforce platform limits for reminders and allow drafts up to 10,000 characters. |
+| 08 | `656d282` | Copy published items to new drafts and reject edits to published originals. |
+| 09 | `61b6f62` | Update account labels in place while preserving platform and ID. |
+| 10 | `0fef332` | Clarify the scope of workspace deletion. |
+
+**Follow-up verification.** The production build passed with a 559 kB minified chunk warning. All 79 tests passed at `bb3e690`, including five Chromium checks. The server capacity test now waits for request acknowledgement (`0ff6c10`). Browser checks cover workspace headers and restoration of a non-default Instagram account (`1697071`, `bb3e690`). Account mismatch rejection was tested at the API level. Live social accounts, hosted infrastructure, Docker and external credential revocation remain unverified.
+
 ## High-priority findings
 
 ### 01. A stale tab can save content to the wrong workspace
