@@ -21,6 +21,19 @@ export default function AuthGate() {
     authApi.config().then(r => setGoogle(r.google)).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const check = () => authApi.me().then(result => {
+      if (active && result.user.id !== user.id) signedOut('Workspace changed. Sign in again.');
+    }).catch(error => {
+      if (active && (error.status === 401 || error.code === 'workspace_changed'))
+        signedOut('Your session changed. Sign in again.');
+    });
+    window.addEventListener('focus', check);
+    return () => { active = false; window.removeEventListener('focus', check); };
+  }, [user]);
+
   function switchMode(next, message = '') {
     setMode(next);
     setError('');

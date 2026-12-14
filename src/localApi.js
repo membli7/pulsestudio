@@ -165,6 +165,9 @@ export async function localApi(request, { clientAddress = 'local', config = host
     }
     const sessionToken = cookies(request).poppy_session || '';
     const user = db.prepare('SELECT accounts.* FROM accounts JOIN login_sessions ON accounts.id = login_sessions.account_id WHERE token = ? AND expires > ?').get(hash(sessionToken), Date.now());
+    const expectedOwner = request.headers.get('X-Poppy-Owner');
+    if (expectedOwner && expectedOwner !== user?.id)
+      return json({ error: 'Workspace changed. Reload Poppy before continuing.', code: 'workspace_changed' }, 409);
     async function finishSignOut(user, config) {
       const headers = { 'Set-Cookie': cookie('', config, 0) };
       if (user && publishingMode() === 'local-browser') {

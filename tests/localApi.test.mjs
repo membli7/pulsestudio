@@ -61,6 +61,10 @@ test('authenticated workspace lifecycle, isolation, validation and session revoc
   const user = (await first.json()).user;
   const second = await call('auth/register', 'POST', { email: 'two@example.test', password: 'another long password' });
   const secondCookie = second.headers.get('set-cookie').split(';')[0];
+  const stale = { 'X-Poppy-Owner': user.id };
+  assert.equal((await call('default/posts', 'POST', { text: 'private' }, secondCookie, stale)).status, 409);
+  assert.equal((await call('auth/logout', 'POST', {}, secondCookie, stale)).status, 409);
+  assert.equal((await call('auth/me', 'GET', null, firstCookie, stale)).status, 200);
   const created = await call('default/posts', 'POST', { text: 'Test caption', platform: 'x', status: 'draft' }, firstCookie);
   assert.equal(created.status, 201);
   const { post } = await created.json();

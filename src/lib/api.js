@@ -6,8 +6,15 @@ function responseError(payload, status) {
   return error;
 }
 
+function workspaceHeaders(initial) {
+  const headers = new Headers(initial);
+  const owner = globalThis.document?.querySelector('[data-poppy-owner]')?.dataset.poppyOwner;
+  if (owner) headers.set('X-Poppy-Owner', owner);
+  return headers;
+}
+
 export async function requestJson(path, options = {}) {
-  const headers = new Headers(options.headers || {});
+  const headers = workspaceHeaders(options.headers);
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   let response;
   try {
@@ -99,7 +106,7 @@ export const aiApi = {
   image: async (input) => {
     const response = await fetch(`/api/${getTenantId()}/ai/image`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: workspaceHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(input),
       credentials: 'same-origin',
       cache: 'no-store',
