@@ -6,8 +6,9 @@
 
 - P1–P3 now have a hosted companion model, trusted proxy validation, HTTPS cookies and exclusive SQLite ownership. The container rejected a competing owner. Actual public traffic and provider acceptance are outstanding.
 - P4 passed a local Node 24 Docker build and rehearsal under Ubuntu WSL. The non-root process served assets and the API to a simulated proxy peer, passed its internal probe and preserved an account and draft across container replacement.
-- P2/P5 recovery now includes password changes, hashed single-use recovery codes, revoking all sessions and offline SQLite snapshots. A disposable two-database restore passed. Password-registration email ownership, off-host recovery, capacity and monitoring remain open.
-- P6 passed clean installation, build and all 73 local tests including the corrected Calendar smoke check and browser recovery flow. GitHub Actions configuration is present. Remote CI execution and live integrations remain unverified.
+- P2/P5 recovery now includes password changes, hashed single-use recovery codes, revoking all sessions and offline SQLite snapshots. A disposable two-database restore passed. Password-registration email ownership and off-host recovery remain open.
+- P5 now includes paged summaries, a bounded hosted SQLite pool, workspace storage and traffic limits, AI stream and concurrency limits, disk monitoring and structured warnings. The running server recovered from saturation. Docker logs recorded quota exhaustion. Confirm notification delivery and sustained workload behavior on the target host.
+- P6 passed clean installation, build and all 78 local tests including Calendar, advanced photo editing and recovery. Git tracks no root node_modules or dist files. Windows and Docker outputs matched across 17 frontend files. Remote CI execution and live integrations remain unverified.
 - A limited comparison of credential-like fields from root `.env` revisions `39e4dd5` and `6448846` found no exact match in local configuration. Provider revocation, deployment secrets and builder caches were outside that comparison.
 
 ## Historical audit

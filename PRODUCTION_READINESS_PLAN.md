@@ -2,14 +2,14 @@
 
 Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
-**Production remains on hold.** Stages 1–3 have local implementation coverage. Stage 4 passed on Ubuntu Docker through WSL. Stages 5 and 6 have working local checks. Public HTTPS, live providers, operational recovery and capacity still require evidence.
+**Production remains on hold.** Stages 1–3 have local implementation coverage. Stage 4 passed on Ubuntu Docker through WSL. Stages 5–7 have working local checks. Stage 8 passed locally. Public HTTPS, live providers, operational recovery, target-host capacity and operator alert delivery still require evidence.
 
 ## Current verification baseline
 
 | Check | Result on 14 December |
 | --- | --- |
-| Clean installation and build | Isolated npm ci and Vite build passed. The editor dependency produced a styled-components peer warning. The largest JavaScript chunk was about 984 KB minified. |
-| Automated checks | 73 passed, zero failed. Includes 68 unit/API/process tests and five Chromium checks on synthetic or local pages. |
+| Clean installation and build | Isolated npm ci and Vite build passed. The editor dependency produced a styled-components peer warning. The largest JavaScript chunk is 336 KB minified. All 17 frontend files matched by SHA-256 across Windows and Linux Docker. |
+| Automated checks | 78 passed, zero failed. Includes 73 unit/API/process tests and five Chromium checks on synthetic or local pages. |
 | Container | Node 24 image built, ran as non-root and passed the internal health probe. A separate container simulated trusted proxy headers. Direct requests without the required proxy context were rejected. |
 | Storage | A competing server failed to acquire ownership. Clean shutdown and recreation preserved sign-in capability and a saved draft. |
 | Recovery | Backed up two disposable databases and restored them to a separate volume. Verified login and draft contents. Browser testing also verified a single-use password reset with the draft preserved. |
@@ -85,29 +85,25 @@ Updated 14 December 2026 (Africa/Nairobi) for hosted production.
 
 ## 7. Medium — Bound resource use and add monitoring
 
-**Status: open.** CRUD lists return all rows, workspace database connections are cached without eviction, and AI responses are buffered before truncation. Existing request-size limits, browser-capacity limits and worker deadlines do not bound aggregate usage.
+**Implemented and tested locally on 14 December.** See [capacity and monitoring](README.md#capacity-and-monitoring) for the initial thresholds and event handling. The UI loads paged summaries across the calendar and retrieves individual attachments on edit. Hosted storage limits cover batches and individual writes. The connection pool protects active workspaces. AI requests have concurrency, rate and streamed byte limits.
 
-- Add pagination, storage/request quotas and bounded database connections.
-- Limit AI response sizes and concurrent resource use.
-- Monitor errors, disk space, worker failures and unresolved publishing attempts.
-- Test expected load and overload behavior.
+- Verified 102 posts across pages, attachment retrieval and isolation, rollback after a storage limit, low-space recovery, AI stream cancellation, and eviction and reopening of idle databases.
+- A running API rejected the 33rd overlapping request with 503 and recovered after the others completed. In Docker, 160 summary reads at concurrency eight on a single small workspace had a 34.7 ms 95th percentile. Exceeding 240 workspace calls produced 429 with Retry-After and a structured warning. Recreating the container and restoring the backup both preserved the fixture.
+- Remaining acceptance requires representative users, media sizes and sustained load on the target host. Connect the JSON events to an operator destination and confirm delivery. Local logs alone do not establish notification delivery.
 
 **Completion gate:** capacity limits are documented and tested, overload fails predictably, and operators receive actionable failure alerts.
 
 ## 8. Lower — Clean up repository and frontend delivery
 
-**Status: open.** Git still tracks 8,430 files under `node_modules`. The production build succeeds but reports large chunks. A clean install and build passed in a disposable copy.
+**Complete locally on 14 December.** Removed 8,430 generated dependency entries and two dist entries from Git tracking while retaining local copies. CI checks for reintroduction. Clean Windows and Docker builds produced byte-identical frontend files.
 
-- Remove tracked generated dependencies through a deliberate repository cleanup.
-- Keep clean-install checks running in CI and assess build reproducibility.
-- Reduce oversized frontend bundles where practical.
-- Align the README with the implemented hosted architecture and supported workflows.
+The photo editor loads on demand. Its advanced tools use separate canvas and controls chunks. The largest minified JavaScript file fell from 983.58 KB to 336.08 KB. This measures individual file size. Total download time on user networks remains unmeasured. Chromium opened the advanced editor successfully. The README documents the supported hosted deployment and its limits.
 
 **Completion gate:** a clean checkout can be installed and built reliably, and documentation accurately describes deployment and operation.
 
 ## Release gate
 
-**Next work** starts with public acceptance of the selected companion, proxy and storage model once staging is available. In parallel, finish the remaining recovery and release checks, then establish capacity controls and monitoring.
+**Next work** covers public acceptance of the selected companion, proxy and storage model, operational recovery, remote CI, live provider checks, load validation and operator alert delivery.
 
 Complete priorities 1–6 and establish the capacity controls in priority 7 before onboarding production users. Clean-install/build verification is also required through priority 6; generated-file cleanup and bundle optimization in priority 8 should not displace security, integrity and recovery work. Passing local and synthetic tests does not clear hosted release gates.
 
