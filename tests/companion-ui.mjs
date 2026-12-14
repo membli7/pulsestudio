@@ -43,7 +43,7 @@ test('companion interface replaces managed-browser controls in composer and sett
     }
     assert.equal(await page.evaluate(async () => (await fetch('/api/default/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: 'x', handle: '@review' }) })).status), 201);
     await page.evaluate(async () => {
-      for (const handle of ['@first', '@second']) {
+      for (const handle of ['@second', '@first']) {
         const response = await fetch('/api/default/channels', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ platform: 'instagram', handle }),
@@ -60,7 +60,9 @@ test('companion interface replaces managed-browser controls in composer and sett
     assert.equal(await page.getByRole('button', { name: 'Prepare caption in browser' }).count(), 0);
     await page.locator('#post-platform').selectOption('instagram');
     const choices = page.locator('#ig-handle-select');
+    const initialId = await choices.inputValue();
     const [selectedId] = await choices.selectOption({ label: '@second (browser shortcut)' });
+    assert.notEqual(initialId, selectedId);
     assert.equal(await page.locator('#browser-account').inputValue(), selectedId);
     await page.locator('textarea').first().fill('Review in my own browser');
     await page.getByText('Share across platforms or plan a week', { exact: true }).click();
