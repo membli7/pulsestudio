@@ -197,7 +197,7 @@ export default function ComposerPage({ userId,
       <section className="page-heading-row">
         <div>
           <p className="eyebrow">Your next story</p>
-          <h1 id="page-title" tabIndex="-1">{editingPost ? 'Edit your post' : 'Create a post'}</h1>
+          <h1 id="page-title" tabIndex="-1">{editingPost?.id ? 'Edit your post' : 'Create a post'}</h1>
           <p className="page-subtitle">Prepare your caption, save a draft, or set a publishing reminder.</p>
         </div>
         <button className="button button--quiet" type="button" onClick={onCancel}>
@@ -371,7 +371,7 @@ export default function ComposerPage({ userId,
                 <select id="publish-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
                   <option value="now">Copy caption and open platform</option>
                   <option value="scheduled">Set a publishing reminder</option>
-                  <option value="local">Save as local draft</option>
+                  <option value="local">Save as draft</option>
                 </select>
               </div>
 

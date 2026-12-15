@@ -20,7 +20,7 @@ export default function AnalyticsPage({ posts = [], channels = [], localDrafts =
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">Local analytics</p><h1 id="page-title" tabIndex="-1">Post analytics</h1><p className="page-subtitle">Workspace totals only. Platform reach, reactions, and delivery are not synchronized.</p></div>
+        <div><p className="eyebrow">Workspace activity</p><h1 id="page-title" tabIndex="-1">Post analytics</h1><p className="page-subtitle">Workspace totals only. Platform reach, reactions, and delivery are not synchronized.</p></div>
       </section>
 
       {!posts || posts.length === 0 ? (
@@ -37,7 +37,7 @@ export default function AnalyticsPage({ posts = [], channels = [], localDrafts =
             icon="calendar"
           />
           <MetricCard
-            label="Local reactions"
+            label="Reactions"
             value={reactions === null ? '—' : formatNumber(reactions)}
             detail={reactions === null ? 'Saved posts have no reaction counts' : 'Reported metric'}
             icon="spark"
@@ -46,13 +46,13 @@ export default function AnalyticsPage({ posts = [], channels = [], localDrafts =
           <MetricCard
             label="Queue status"
             value={posts.length > 0 ? formatNumber(posts.length) : '0'}
-            detail={`${posts.length} items saved locally`}
+            detail={`${posts.length} items in your workspace`}
             icon="clock"
           />
           <MetricCard
             label="Drafts saved"
             value={formatNumber(localDrafts?.length || 0)}
-            detail="Local drafts ready to publish"
+            detail="Drafts in progress"
             icon="pencil"
           />
         </section>

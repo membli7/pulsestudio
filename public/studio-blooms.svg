@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 220">
+<defs>
+<g id="flower">
+<path fill="#ff8968" d="M0 0C-85 15-80-60-47-55Q-6-80 5-18Q21-76 58-46Q89-13 23 5Z"/>
+<path fill="#ff684e" d="M0 1C70-35 88 20 51 38Q24 61 0 9Q-24 66-57 29Q-87-2-39-12Z"/>
+<path fill="#ffaf88" d="M-5-6Q-53-7-48-43Q-33-19-5-6M7-6Q41-15 43-39Q45-8 7-6"/>
+<circle r="16" fill="#263c32"/><circle r="18" stroke="#ffe1a7" stroke-width="4" stroke-dasharray="2 5" fill="none"/><circle r="6" fill="#d9bd6e"/>
+</g></defs>
+<circle cx="252" cy="113" r="108" fill="#315949"/>
+<g fill="none" stroke="#90b48b" stroke-width="3"><path d="M240 240Q175 155 199 76M318 245Q295 177 316 127M125 240Q90 180 106 132"/></g>
+<g fill="#95b489"><path d="M232 225Q154 225 134 163Q207 176 232 225M224 213Q211 168 266 132Q267 182 224 213M300 219Q310 165 374 163Q355 216 300 219M117 226Q53 213 25 173Q100 173 117 226"/></g>
+<use href="#flower" transform="translate(198 78) rotate(-18) scale(1.12)"/><use href="#flower" transform="translate(316 129) rotate(20) scale(.76)"/>
+<path fill="#f8d59d" d="M104 144Q67 137 87 111Q128 91 122 123Q119 143 104 144"/>
+</svg>

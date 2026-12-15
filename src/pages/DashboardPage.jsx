@@ -108,13 +108,13 @@ export default function DashboardPage({
           if (success) {
             setQuickTitle('');
             setQuickText('');
-            setQuickNotice('Idea saved locally!');
+            setQuickNotice('Idea saved.');
             setTimeout(() => setQuickNotice(''), 3000);
           }
         }
       } else {
         if (onSaveDraft) {
-          const success = onSaveDraft({
+          const success = await onSaveDraft({
             title: quickTitle.trim() || quickText.trim().slice(0, 48),
             text: quickText.trim(),
             channelId: '',
@@ -122,7 +122,7 @@ export default function DashboardPage({
           if (success) {
             setQuickTitle('');
             setQuickText('');
-            setQuickNotice('Local draft saved!');
+            setQuickNotice('Draft saved.');
             setTimeout(() => setQuickNotice(''), 3000);
           }
         }
@@ -134,22 +134,18 @@ export default function DashboardPage({
     }
   }
 
-  const connectionLabel = 'Local mode';
+  const visibleWork = [...upcomingPosts.slice(0, 3), ...localDrafts.slice(0, 3)];
+  const next = upcomingPosts[0];
 
   return (
     <div className="page-stack dashboard-page">
       <section className="welcome-row" aria-labelledby="page-title">
         <div>
-          <span className="dashboard-tag">
-            <Icon name="leaf" size={13} /> Local Studio
-          </span>
-          <span className="eyebrow">{workspaceName || 'Poppy Social Studio'}</span>
-          <h1 id="page-title" tabIndex="-1">
-            A little planning. More possibility.
-          </h1>
-          <p className="welcome-copy">
-            Shape your next idea, prepare your content, and keep your publishing plans in view.
-          </p>
+          <span className="studio-kicker">Your workspace</span>
+          <h1 id="page-title" tabIndex="-1">Publishing overview</h1>
+          <p className="welcome-copy">{next
+            ? (Date.parse(next.dueAt) <= Date.now() ? 'Ready for review' : 'Next reminder') + ' ? ' + platformLabel(next.platform) + ' ? ' + formatDate(next.dueAt)
+            : localDrafts.length ? 'Continue a draft or set a reminder for your next post.' : 'Start with an idea or plan your next post.'}</p>
         </div>
         <div className="welcome-actions">
           <button
@@ -159,15 +155,15 @@ export default function DashboardPage({
             aria-expanded={isQuickOpen}
           >
             <Icon name="pencil" size={17} />
-            {isQuickOpen ? 'Close' : 'Quick Capture'}
+            {isQuickOpen ? 'Close' : 'Quick capture'}
           </button>
           <button
             className="button button--primary"
             type="button"
-            onClick={() => onCompose?.()}
+            onClick={() => next ? onEditPost?.(next) : onNavigate?.('calendar')}
           >
-            <Icon name="plus" size={18} />
-            New post
+            <Icon name="calendar" size={18} />
+            {next ? 'Review post' : 'Open calendar'}
           </button>
         </div>
       </section>
@@ -179,23 +175,12 @@ export default function DashboardPage({
         <MetricCard label="Account shortcuts" value={channels.length} detail="Open and manage your platforms" icon="grid" />
       </section>
 
-      <section className="studio-launchpad" aria-labelledby="launchpad-heading">
-        <div className="studio-launchpad__intro"><p className="eyebrow">Make something great</p><h2 id="launchpad-heading">From first thought to final post.</h2><p>Choose where you want to begin.</p></div>
-        <div className="studio-shortcuts">
-          {[
-            { page: 'compose', icon: 'pencil', title: 'Write a post', copy: 'Give your next story a first draft.' },
-            { page: 'editor', icon: 'image', title: 'Edit a photo', copy: 'Make your visuals ready to share.' },
-            { page: 'calendar', icon: 'calendar', title: 'Plan your week', copy: 'Find a place for every idea.' },
-          ].map(item => <button key={item.page} type="button" className="studio-shortcut" onClick={() => item.page === 'compose' ? onCompose?.() : onNavigate?.(item.page)}><span className="studio-shortcut__icon"><Icon name={item.icon} size={20} /></span><span><strong>{item.title}</strong><small>{item.copy}</small></span><Icon name="arrow" size={17} /></button>)}
-        </div>
-      </section>
-
       {isQuickOpen && (
         <section className="panel quick-capture-panel" aria-label="Quick capture thought or draft">
           <div className="quick-capture-header">
             <div>
               <p className="eyebrow">Instant capture</p>
-              <h3>Plant a thought or draft</h3>
+              <h3>Save an idea or draft</h3>
             </div>
             <div className="quick-capture-tabs" role="tablist" aria-label="Capture mode">
               <button
@@ -253,18 +238,6 @@ export default function DashboardPage({
         </section>
       )}
 
-      {isConnected ? (
-        <div className="notice notice--connected" role="status">
-          <span className="status-dot" aria-hidden="true" />
-          <div className="notice-body"><strong>Browser shortcuts ready</strong><p>Review and publish on each platform. No account data is synchronized.</p></div>
-        </div>
-      ) : (
-        <div className="notice notice--local" role="status">
-          <Icon name="leaf" size={18} />
-          <div><strong>Local mode</strong><p>All content saved locally on this device only.</p></div>
-        </div>
-      )}
-
       <div className="dashboard-content-grid">
         <section className="panel panel--upcoming" aria-labelledby="upcoming-heading">
           <div className="panel__heading">
@@ -282,15 +255,15 @@ export default function DashboardPage({
             </button>
           </div>
 
-          {upcomingPosts.length ? (
+          {visibleWork.length ? (
             <ul className="upcoming-list">
-              {upcomingPosts.slice(0, 4).map((post) => (
+              {visibleWork.map((post) => (
                 <li className="upcoming-item" key={post.id}>
                   <span className="upcoming-item__date">
-                    <strong>{post.dueAt ? formatDate(post.dueAt) : 'Saved'}</strong>
+                    <strong>{post.status === 'draft' ? 'Draft' : formatDate(post.dueAt)}</strong>
                   </span>
                   <div className="upcoming-item__body">
-                    <strong>{shortText(post.text, 68)}</strong><button className="text-button" onClick={() => onEditPost?.(post)}>Review post</button>
+                    <span>{platformLabel(post.platform)}</span><strong>{shortText(post.text || post.title || 'Photo post', 68)}</strong><button className="text-button" onClick={() => onEditPost?.(post)}>{post.status === 'draft' ? 'Continue draft' : 'Review post'}</button>
                   </div>
                 </li>
               ))}
@@ -299,7 +272,7 @@ export default function DashboardPage({
             <div className="empty-state empty-state--compact">
               <Icon name="calendar" size={20} />
               <div>
-                <strong>No upcoming posts</strong>
+                <strong>No drafts or reminders</strong>
                 <p>Give your next post a date to see it here.</p>
                 <button className="text-button" type="button" onClick={() => onCompose?.()}>Create your next post <Icon name="arrow" size={14} /></button>
               </div>
@@ -311,7 +284,7 @@ export default function DashboardPage({
               <strong>{scheduledPosts.length}</strong> scheduled
             </span>
             <span className="upcoming-footer__count">
-              <strong>{localDrafts.length}</strong> local drafts
+              <strong>{localDrafts.length}</strong> drafts
             </span>
           </div>
         </section>
@@ -319,8 +292,8 @@ export default function DashboardPage({
       <section className="panel panel--upcoming" aria-labelledby="dashboard-ideas-heading">
         <div className="panel__heading">
           <div>
-            <p className="eyebrow">Creative stash</p>
-              <h2 id="dashboard-ideas-heading">Recent ideas & hooks</h2>
+            <p className="eyebrow">Ideas & planning</p>
+              <h2 id="dashboard-ideas-heading">Recent ideas</h2>
           </div>
           <button
             className="text-button"
@@ -363,6 +336,17 @@ export default function DashboardPage({
         )}
       </section>
       </div>
+      <section className="studio-launchpad" aria-labelledby="launchpad-heading">
+        <h2 id="launchpad-heading">Studio tools</h2>
+        <div className="studio-shortcuts">
+          {[
+            { page: 'compose', icon: 'pencil', title: 'Write a post', copy: 'Create a draft or reminder.' },
+            { page: 'editor', icon: 'image', title: 'Edit a photo', copy: 'Make your visuals ready to share.' },
+            { page: 'calendar', icon: 'calendar', title: 'Plan your week', copy: 'See your publishing calendar.' },
+          ].map(item => <button key={item.page} type="button" className="studio-shortcut" onClick={() => item.page === 'compose' ? onCompose?.() : onNavigate?.(item.page)}><span className="studio-shortcut__icon"><Icon name={item.icon} size={20} /></span><span><strong>{item.title}</strong><small>{item.copy}</small></span><Icon name="arrow" size={17} /></button>)}
+        </div>
+      </section>
+
     </div>
   );
 }

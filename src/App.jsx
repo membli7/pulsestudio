@@ -358,15 +358,15 @@ useEffect(() => {
         <div className="sidebar__bottom">
           <div className={`connection-mini connection-mini--local`}>
             <span className="status-dot" aria-hidden="true" />
-            <div><strong>Local mode</strong><small>Work saved on this device only</small></div>
+            <div><strong>{user.publishingMode === 'companion' ? 'Browser companion' : 'Local browser'}</strong><small>Review before publishing</small></div>
           </div>
-          <div className="sidebar__user"><span className="user-avatar">P</span><span><strong>{user.email}</strong><small>{user.publishingMode === 'companion' ? 'Your workspace' : 'Local on this computer'}</small></span></div>
+          <div className="sidebar__user"><span className="user-avatar">{user.email.slice(0,1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{user.publishingMode === 'companion' ? 'Your workspace' : 'Local on this computer'}</small></span></div>
         </div>
       </aside>
 
       <div className="main-shell">
         <header className="topbar">
-          <div className="topbar__context"><span className="topbar__breadcrumb">Poppy <span aria-hidden="true">/</span> Social Studio</span><span className="topbar__date">{today} · Africa/Nairobi</span></div>
+          <div className="topbar__context"><span className="topbar__breadcrumb">Poppy <span aria-hidden="true">/</span> {PAGE_TITLES[activePage]}</span><span className="topbar__date">{today} · Africa/Nairobi</span></div>
           <div className="topbar__actions"><button type="button" className="button button--quiet button--small" onClick={onLogout}>Sign out</button>
             {channels.length > 0 ? (
               <button

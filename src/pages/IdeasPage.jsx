@@ -50,7 +50,7 @@ export default function IdeasPage({ ideas = [], localIdeas = [], isConnected, on
         <form className="panel idea-form" onSubmit={handleSubmit} noValidate>
           <div className="idea-form__mark"><Icon name="spark" size={21} /></div>
           <p className="eyebrow">Catch the thought</p>
-          <h2>Plant a new idea</h2>
+          <h2>Save a new idea</h2>
           <div className="field-group">
             <label htmlFor="idea-title">Working title <span className="optional-word">(optional)</span></label>
             <input id="idea-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} placeholder="A useful hook or campaign theme" />
@@ -62,7 +62,7 @@ export default function IdeasPage({ ideas = [], localIdeas = [], isConnected, on
           <button className="button button--primary button--full" type="submit" disabled={busy}>
             <Icon name="plus" size={18} /> {busy ? 'Saving…' : 'Save idea'}
           </button>
-          <p className="field-hint">Ideas are saved locally on this device.</p>
+          <p className="field-hint">Ideas are saved in your workspace.</p>
         </form>
 
         <section className="idea-board" aria-labelledby="idea-list-heading">

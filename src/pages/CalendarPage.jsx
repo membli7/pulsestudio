@@ -38,19 +38,14 @@ export default function CalendarPage({ alarmsReady, posts = [], localDrafts = []
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">Your publishing schedule</p><h1 id="page-title" tabIndex="-1">Calendar & drafts</h1><p className="page-subtitle">See your scheduled posts and drafts saved locally in Poppy.</p></div>
+        <div><p className="eyebrow">Your publishing schedule</p><h1 id="page-title" tabIndex="-1">Calendar & drafts</h1><p className="page-subtitle">Review drafts and reminders. Times are shown in Nairobi time.</p></div>
         <button className="button button--primary" type="button" onClick={onCompose}><Icon name="plus" size={18} />New post</button>
       </section>
 
       {alarmsReady !== null && <p role="status">{alarmsReady
         ? 'Reminder times synced to the browser companion. Allow browser notifications for alerts.'
-        : 'Calendar reminders only. Load the companion at 127.0.0.1:8787 and reload to enable browser alerts.'}</p>}
-      {!isConnected && (
-        <div className="notice notice--warning" role="status">
-          <Icon name="leaf" size={16} />
-          <div><strong>Local mode</strong><p>Your drafts are saved locally.</p></div>
-        </div>
-      )}
+        : 'Calendar only. Check reminder sync in Settings and connect the browser companion for alerts.'}</p>}
+
 
       <div className="filter-row" role="group" aria-label="Filter items">
         <button key="all" className={`filter-pill${filter === 'all' ? ' is-active' : ''}`} type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
