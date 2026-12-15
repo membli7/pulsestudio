@@ -144,3 +144,15 @@
   .dashboard-page .metric-card__value { font-size:1.6rem; }
   .sidebar__nav { scrollbar-width:thin; }
 }
+
+.workspace-menu { display:none; }
+.toast .icon-button { flex:none; margin-left:auto; }
+@media(max-width:52rem) {
+  .sidebar { position:relative; }
+  .sidebar__brand { padding:0; }
+  .workspace-menu { position:absolute; top:.8rem; right:1rem; display:flex; align-items:center; gap:.5rem; padding:.55rem .85rem; background:#295345; border:1px solid #719688; color:white; border-radius:.7rem; cursor:pointer; }
+  .sidebar .sidebar__nav { display:none; }
+  .sidebar .sidebar__nav.is-open { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:.85rem; gap:.45rem; }
+  .sidebar .nav-item { width:100%; font-size:.8rem; white-space:normal; }
+  .sidebar .nav-beta { display:none; }
+}

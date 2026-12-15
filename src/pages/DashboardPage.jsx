@@ -144,7 +144,7 @@ export default function DashboardPage({
           <span className="studio-kicker">Your workspace</span>
           <h1 id="page-title" tabIndex="-1">Publishing overview</h1>
           <p className="welcome-copy">{next
-            ? (Date.parse(next.dueAt) <= Date.now() ? 'Ready for review' : 'Next reminder') + ' ? ' + platformLabel(next.platform) + ' ? ' + formatDate(next.dueAt)
+            ? (Date.parse(next.dueAt) <= Date.now() ? 'Ready for review' : 'Next reminder') + ' \u00b7 ' + platformLabel(next.platform) + ' \u00b7 ' + formatDate(next.dueAt)
             : localDrafts.length ? 'Continue a draft or set a reminder for your next post.' : 'Start with an idea or plan your next post.'}</p>
         </div>
         <div className="welcome-actions">
@@ -217,7 +217,7 @@ export default function DashboardPage({
             </div>
             <div className="field-group">
               <label htmlFor="quick-text">Content <span className="required-word">(required)</span></label>
-              <textarea
+              <textarea autoFocus
                 id="quick-text"
                 rows={3}
                 placeholder="Your thought or draft..."

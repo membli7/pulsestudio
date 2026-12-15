@@ -128,6 +128,7 @@ useEffect(() => {
   const [editingPost, setEditingPost] = useState(null);
   const [starterText, setStarterText] = useState('');
   const [starterImage, setStarterImage] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState({ type: '', message: '' });
   const [theme, setTheme] = useState(() => {
     try {
@@ -261,7 +262,14 @@ useEffect(() => {
     window.requestAnimationFrame(() => document.getElementById('page-title')?.focus());
   }
 
+  useEffect(() => {
+    if (!notice.message || notice.type === 'error') return;
+    const timer = setTimeout(() => setNotice({ type: '', message: '' }), 5500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   function setPage(page) {
+    setMenuOpen(false);
     if (page !== 'compose') {
       setEditingPost(null);
       setStarterText('');
@@ -348,7 +356,10 @@ useEffect(() => {
       <aside className="sidebar" aria-label="Poppy workspace">
         <div className="sidebar__brand"><span className="brand-mark"><Icon name="leaf" size={22} /></span><span><strong>Poppy</strong><small>Social Studio</small></span></div>
         <div className="sidebar__label">WORKSPACE</div>
-        <nav className="sidebar__nav" aria-label="Primary navigation">
+        <button className="workspace-menu" type="button" aria-controls="workspace-links" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+          <Icon name={menuOpen ? 'close' : 'grid'} size={16} />{menuOpen ? 'Close' : 'Menu'}
+        </button>
+        <nav id="workspace-links" className={menuOpen ? 'sidebar__nav is-open' : 'sidebar__nav'} aria-label="Primary navigation">
           {NAV_ITEMS.filter((item) => item.id !== 'compose').map((item) => (
             <button id={`nav-${item.id}`} key={item.id} type="button" className={`nav-item${activePage === item.id ? ' nav-item--active' : ''}`} aria-current={activePage === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>
               <Icon name={item.icon} size={19} /><span>{item.label}</span>{item.id === 'inbox' && <span className="nav-beta nav-beta--active">Manual</span>}
@@ -407,7 +418,7 @@ useEffect(() => {
 
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{notice.type !== 'error' ? notice.message : ''}</div>
       <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{notice.type === 'error' ? notice.message : ''}</div>
-      {notice.message && <div className={`toast toast--${notice.type}`} aria-hidden="true"><span className="toast__icon"><Icon name={notice.type === 'error' ? 'close' : 'check'} size={17} /></span><span>{notice.message}</span></div>}
+      {notice.message && <div className={`toast toast--${notice.type}`}><span aria-hidden="true" className="toast__icon"><Icon name={notice.type === 'error' ? 'close' : 'check'} size={17} /></span><span aria-hidden="true">{notice.message}</span><button type="button" className="icon-button" aria-label="Dismiss message" onClick={() => setNotice({ type: '', message: '' })}><Icon name="close" size={16} /></button></div>}
     </div>
   );
 }
