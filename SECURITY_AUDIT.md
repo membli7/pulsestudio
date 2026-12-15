@@ -73,9 +73,13 @@ Pagination, bounded database connections, workspace quotas, request limits, AI s
 
 ## Phase 5 - Release assurance, product completion and evidence
 
-**Local baseline passed. External acceptance remains open.** Run clean installation/build, remote CI, fresh dependency and image advisory scans and authorized live integration checks for Google, social workflows and optional AI. The latest security review inspected 251 lockfile entries with integrity hashes and five installation scripts. No fresh advisory scan was performed.
+**Release hold.** Revision b1c007d passed a clean npm ci, production build and 81 local tests on 15 December. The Docker image poppy:phase5 passed Compose startup, TLS and Chromium companion checks, volume replacement and encrypted recovery. GitHub Actions returned HTTP 404 for the unauthenticated query. Remote CI and live integrations remain unverified.
 
-Reduce the 559 kB frontend chunk and measure load improvements. Inbox synchronization is currently unavailable. Treat it as product expansion, beginning with one provider and testing isolation, ordering, duplicate handling and delivery failures. It is not a prerequisite for a release that explicitly excludes inbox support.
+Wrangler 4.173.1 resolved five high development dependency findings. npm reported zero advisories on the updated lockfile. The build retains a styled-components peer warning. With identical clean dependencies, deferring workspace loading reduced JavaScript referenced by the sign-in HTML from 308,281 to 233,217 bytes (94,732 to 74,162 gzip). This measures bytes, not elapsed page load time.
+
+Trivy scanned the Docker image offline after refreshing its advisory database. It reported 288 package findings across 159 advisory IDs, including 260 Debian and 28 Node package findings. Of 46 high rows, 38 listed fixed versions. The single critical zlib1g flag is likely inapplicable under [Debian Bookworm guidance](https://security-tracker.debian.org/tracker/CVE-2023-45853) because that component was not built. Review high findings, update runtime packages and rescan before release. The corrected scanner is in 7f9d2bb.
+
+Inbox synchronization is currently unavailable. Treat it as product expansion, beginning with one provider and testing isolation, ordering, duplicate handling and delivery failures. It is not a prerequisite for a release that explicitly excludes inbox support.
 
 **Completion gate.** Record the release revision, passing checks, advisory findings, live acceptance and remaining limitations. Close applicable gates in Phases 1?4 before approving public deployment.
 
