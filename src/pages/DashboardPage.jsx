@@ -245,7 +245,6 @@ export default function DashboardPage({
         <section className="panel panel--upcoming" aria-labelledby="upcoming-heading">
           <div className="panel__heading">
             <div>
-              
               <h2 id="upcoming-heading">Drafts & publishing reminders</h2>
             </div>
             <button
@@ -292,7 +291,6 @@ export default function DashboardPage({
       <section className="panel panel--upcoming" aria-labelledby="dashboard-ideas-heading">
         <div className="panel__heading">
           <div>
-            
               <h2 id="dashboard-ideas-heading">Recent ideas</h2>
           </div>
           <button

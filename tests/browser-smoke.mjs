@@ -29,7 +29,13 @@ test('served browser: signup, drafts, ideas, reminders, account shortcuts and si
     await page.reload();
     await page.locator('#nav-calendar').click();
     assert.equal(await page.locator('.schedule-card').count(),1);
-    await page.getByRole('button',{name:'Edit',exact:true}).click();
+    await page.locator('#nav-dashboard').click();
+    const filters = page.getByRole('group', {name:'Show posts'});
+    await filters.getByText('Scheduled').click();
+    await page.getByText('No scheduled reminders').waitFor();
+    await filters.getByText('Drafts').click();
+    await page.getByText('Browser verified draft', {exact:true}).waitFor();
+    await page.getByRole('button',{name:'Continue draft'}).click();
     await page.locator('textarea').first().fill('Updated browser draft');
     await page.getByRole('button',{name:'Save draft',exact:true}).click();
     await page.getByRole('heading',{name:'Calendar & drafts'}).waitFor();
