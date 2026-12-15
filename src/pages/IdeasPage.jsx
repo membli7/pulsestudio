@@ -40,7 +40,7 @@ export default function IdeasPage({ ideas = [], localIdeas = [], isConnected, on
   return (
     <div className="page-stack">
       <section className="page-heading-row">
-        <div><p className="eyebrow">The idea garden</p><h1 id="page-title" tabIndex="-1">Ideas & planning</h1><p className="page-subtitle">Collect thoughts now; decide where and when to publish later.</p></div>
+        <div><p className="eyebrow">Content planning</p><h1 id="page-title" tabIndex="-1">Ideas & planning</h1><p className="page-subtitle">Save campaign notes and turn them into posts.</p></div>
         <button className="button button--quiet" type="button" onClick={onCompose}><Icon name="pencil" size={17} />Write a post</button>
       </section>
 
@@ -49,7 +49,7 @@ export default function IdeasPage({ ideas = [], localIdeas = [], isConnected, on
       <section className="ideas-layout">
         <form className="panel idea-form" onSubmit={handleSubmit} noValidate>
           <div className="idea-form__mark"><Icon name="spark" size={21} /></div>
-          <p className="eyebrow">Catch the thought</p>
+          <p className="eyebrow">New idea</p>
           <h2>Save a new idea</h2>
           <div className="field-group">
             <label htmlFor="idea-title">Working title <span className="optional-word">(optional)</span></label>

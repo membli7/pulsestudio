@@ -134,14 +134,17 @@ export default function DashboardPage({
     }
   }
 
-  const visibleWork = [...upcomingPosts.slice(0, 3), ...localDrafts.slice(0, 3)];
+  const [view, setView] = useState('All');
+  const visibleWork = view === 'Drafts' ? localDrafts.slice(0, 6)
+    : view === 'Scheduled' ? upcomingPosts.slice(0, 6)
+    : [...upcomingPosts.slice(0, 3), ...localDrafts.slice(0, 3)];
   const next = upcomingPosts[0];
 
   return (
     <div className="page-stack dashboard-page">
       <section className="welcome-row" aria-labelledby="page-title">
         <div>
-          <span className="studio-kicker">Your workspace</span>
+
           <h1 id="page-title" tabIndex="-1">Publishing overview</h1>
           <p className="welcome-copy">{next
             ? (Date.parse(next.dueAt) <= Date.now() ? 'Ready for review' : 'Next reminder') + ' \u00b7 ' + platformLabel(next.platform) + ' \u00b7 ' + formatDate(next.dueAt)
@@ -169,10 +172,10 @@ export default function DashboardPage({
       </section>
 
       <section className="metrics-grid" aria-label="Workspace overview">
-        <MetricCard label="Drafts in progress" value={localDrafts.length} detail="Ready when inspiration strikes" icon="pencil" />
-        <MetricCard label="Publishing reminders" value={scheduledPosts.length} detail="Planned in your calendar" icon="calendar" />
+        <MetricCard label="Drafts" value={localDrafts.length} detail="Ready when inspiration strikes" icon="pencil" />
+        <MetricCard label="Reminders" value={scheduledPosts.length} detail="Planned in your calendar" icon="calendar" />
         <MetricCard label="Saved ideas" value={totalIdeasCount} detail="Your next post starts here" icon="spark" />
-        <MetricCard label="Account shortcuts" value={channels.length} detail="Open and manage your platforms" icon="grid" />
+        <MetricCard label="Accounts" value={channels.length} detail="Open and manage your platforms" icon="grid" />
       </section>
 
       {isQuickOpen && (
@@ -242,7 +245,7 @@ export default function DashboardPage({
         <section className="panel panel--upcoming" aria-labelledby="upcoming-heading">
           <div className="panel__heading">
             <div>
-              <p className="eyebrow">Publishing pipeline</p>
+              
               <h2 id="upcoming-heading">Drafts & publishing reminders</h2>
             </div>
             <button
@@ -255,16 +258,20 @@ export default function DashboardPage({
             </button>
           </div>
 
+          <div className="work-tabs" role="group" aria-label="Show posts">
+            {['All','Drafts','Scheduled'].map(label =>
+              <button key={label} type="button" aria-pressed={view === label} onClick={() => setView(label)}>{label}</button>)}
+          </div>
           {visibleWork.length ? (
             <ul className="upcoming-list">
               {visibleWork.map((post) => (
                 <li className="upcoming-item" key={post.id}>
-                  <span className="upcoming-item__date">
-                    <strong>{post.status === 'draft' ? 'Draft' : formatDate(post.dueAt)}</strong>
-                  </span>
                   <div className="upcoming-item__body">
-                    <span>{platformLabel(post.platform)}</span><strong>{shortText(post.text || post.title || 'Photo post', 68)}</strong><button className="text-button" onClick={() => onEditPost?.(post)}>{post.status === 'draft' ? 'Continue draft' : 'Review post'}</button>
+                    <span>{platformLabel(post.platform)} <b className="work-status" data-draft={post.status === 'draft'}>{post.status === 'draft' ? 'Draft' : 'Scheduled'}</b></span>
+                    <strong>{shortText(post.text || post.title || 'Photo post', 82)}</strong>
+                    {post.dueAt && <span><Icon name="calendar" size={14} />{formatDate(post.dueAt)} EAT</span>}
                   </div>
+                  <button className="text-button" onClick={() => onEditPost?.(post)}>{post.status === 'draft' ? 'Continue draft' : 'Review post'} <Icon name="arrow" size={14}/></button>
                 </li>
               ))}
             </ul>
@@ -272,27 +279,20 @@ export default function DashboardPage({
             <div className="empty-state empty-state--compact">
               <Icon name="calendar" size={20} />
               <div>
-                <strong>No drafts or reminders</strong>
-                <p>Give your next post a date to see it here.</p>
+                <strong>{view === 'Drafts' ? 'No drafts' : view === 'Scheduled' ? 'No scheduled reminders' : 'No drafts or reminders'}</strong>
+                <p>Save a draft or schedule a reminder from the composer.</p>
                 <button className="text-button" type="button" onClick={() => onCompose?.()}>Create your next post <Icon name="arrow" size={14} /></button>
               </div>
             </div>
           )}
 
-          <div className="upcoming-footer">
-            <span className="upcoming-footer__count">
-              <strong>{scheduledPosts.length}</strong> scheduled
-            </span>
-            <span className="upcoming-footer__count">
-              <strong>{localDrafts.length}</strong> drafts
-            </span>
-          </div>
+          <button className="text-button work-all" onClick={() => onNavigate?.('calendar')}>View full calendar <Icon name="arrow" size={14}/></button>
         </section>
 
       <section className="panel panel--upcoming" aria-labelledby="dashboard-ideas-heading">
         <div className="panel__heading">
           <div>
-            <p className="eyebrow">Ideas & planning</p>
+            
               <h2 id="dashboard-ideas-heading">Recent ideas</h2>
           </div>
           <button
@@ -316,7 +316,7 @@ export default function DashboardPage({
                 <button
                   className="button button--quiet button--small"
                   type="button"
-                  title="Turn into post"
+                  title="Turn into post" aria-label={'Turn into post: ' + (idea.title || idea.text)}
                   onClick={() => onCompose?.(idea.text || idea.content?.text || '')}
                 >
                   <Icon name="pencil" size={13} />
@@ -328,8 +328,8 @@ export default function DashboardPage({
           <div className="empty-state empty-state--compact">
             <Icon name="spark" size={18} />
             <div>
-              <strong>Idea bank is empty</strong>
-              <p>Capture sparks and campaign topics to draft later.</p>
+              <strong>No saved ideas</strong>
+              <p>Save campaign notes here to turn into posts later.</p>
               <button className="text-button" type="button" onClick={() => onNavigate?.('ideas')}>Capture an idea <Icon name="arrow" size={14} /></button>
             </div>
           </div>

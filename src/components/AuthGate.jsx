@@ -75,7 +75,7 @@ export default function AuthGate() {
   return <main className="auth-shell">
     <section className="auth-card">
       <div className="auth-brand">Poppy<span>Social Studio</span></div>
-      <p className="eyebrow">A calmer way to create</p>
+      <p className="eyebrow">Workspace access</p>
       <h1>{recover ? 'Reset password' : register ? 'Create your workspace' : 'Welcome back'}</h1>
       <p>{recover ? 'Use the single-use code you saved in Settings. Resetting signs you out on all devices. Google users can recover access through Google.' : 'Plan your content. Keep your accounts close. Work at your own pace.'}</p>
       {notice && <p role="status">{notice}</p>}
@@ -94,6 +94,6 @@ export default function AuthGate() {
         {mode === 'login' && <button className="text-button" disabled={busy} onClick={() => switchMode('recover')}>Forgot password?</button>}
       </div>
     </section>
-    <aside className="auth-story"><span>YOUR IDEAS, IN ONE PLACE</span><h2>Make room<br/>for your next<br/><em>great idea.</em></h2><p>A workspace for drafts, photos, account shortcuts, and publishing reminders.</p></aside>
+    <aside className="auth-story"><span>POPPY SOCIAL STUDIO</span><h2>Plan your content.<br/>Manage your schedule.</h2><p>Organize drafts, edit photos and review upcoming posts across your accounts.</p></aside>
   </main>;
 }

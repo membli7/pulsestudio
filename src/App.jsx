@@ -354,7 +354,7 @@ useEffect(() => {
     <div className="app-shell" data-poppy-owner={user.id}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <aside className="sidebar" aria-label="Poppy workspace">
-        <div className="sidebar__brand"><span className="brand-mark"><Icon name="leaf" size={22} /></span><span><strong>Poppy</strong><small>Social Studio</small></span></div>
+        <div className="sidebar__brand"><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="29" height="29" fill="currentColor">{[0,90,180,270].map(angle => <rect key={angle} x="4" y="3" width="11" height="12" rx="5" transform={'rotate('+angle+' 16 16)'} />)}</svg></span><span><strong>Poppy</strong><small>Social Studio</small></span></div>
         <div className="sidebar__label">WORKSPACE</div>
         <button className="workspace-menu" type="button" aria-controls="workspace-links" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
           <Icon name={menuOpen ? 'close' : 'grid'} size={16} />{menuOpen ? 'Close' : 'Menu'}

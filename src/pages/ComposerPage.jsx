@@ -196,7 +196,7 @@ export default function ComposerPage({ userId,
     <div className="page-stack">
       <section className="page-heading-row">
         <div>
-          <p className="eyebrow">Your next story</p>
+          <p className="eyebrow">Post composer</p>
           <h1 id="page-title" tabIndex="-1">{editingPost?.id ? 'Edit your post' : 'Create a post'}</h1>
           <p className="page-subtitle">Prepare your caption, save a draft, or set a publishing reminder.</p>
         </div>
@@ -409,7 +409,7 @@ export default function ComposerPage({ userId,
               </div>
               <div>
                 <strong>{currentPlatformMeta.name}</strong>
-                <span>{mode === 'now' ? 'Browser-assisted post' : mode === 'scheduled' ? 'Publishing reminder' : 'Local Draft'}</span>
+                <span>{mode === 'now' ? 'Browser-assisted post' : mode === 'scheduled' ? 'Publishing reminder' : 'Draft'}</span>
               </div>
               <span className="badge badge--neutral">{platform.toUpperCase()}</span>
             </div>
